@@ -30,11 +30,25 @@ divider_height = 100;  //[5:5:100]
 /* [Labels] */
 label = true;
 label_edge = "back"; // [back, front, left, right]
+// shelf = printed text on a shelf; slot = a frame that holds a paper or printed card
+label_style = "shelf"; // [shelf, slot]
+// Label card lengths (mm); each slot gets the longest that fits (Q30: 30 and 20)
+card_lengths = [30, 20];
+card_depth = 8;        // [6:0.5:10]
+card_thickness = 0.5;  // [0.3:0.1:1]
+
 // Side of the bin the reader stands on; auto = opposite the label edge
 label_text_facing = "auto"; // [auto, front, back, left, right]
 label_height = 10;   //[7:15]
 label_text = "";
 text_size = 8;     //[3:0.5:15]
+
+/* [Printed label card] */
+// bin = the bin; card = a printable label card for the slots
+part = "bin"; // [bin, card]
+card_text = "Label";
+card_length = 30; // [30, 20]
+card_text_size = 4; // [2:0.5:6]
 
 /* [Scoops] */
 scoop_front = false;
@@ -52,7 +66,7 @@ magnets = true;
 
 /* [Hidden] */
 footprint = [footprint_x, footprint_y];
-total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height) + (stacking_lip ? lip_height : 0));
+total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height, label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
 height = stacking_lip ? total_height - lip_height : total_height;
 if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
@@ -60,6 +74,9 @@ zone_ratios = [zone_ratios_x, zone_ratios_y];
 
 include <lib/sortimo_bin.scad>
 
-sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing,
+if (part == "card") label_card(card_text, [card_length, card_depth, card_thickness], card_text_size);
+else sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing,
             scoops = [for (e = [["front", scoop_front], ["back", scoop_back], ["left", scoop_left], ["right", scoop_right]]) if (e[1]) e[0]],
-            scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height);
+            scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height,
+            label_style = label_style, card_lengths = card_lengths,
+            card_depth = card_depth, card_thickness = card_thickness);

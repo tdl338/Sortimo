@@ -18,7 +18,8 @@ function sortimo_bin_height(bin_height_sel, custom = h63, min_h = 15) =
 
 // Floor guard: at least 15 mm, and with a label the shelf (label_height, hung 1 mm below the rim)
 // must clear the floor by 5 mm.
-function sortimo_min_height(label, label_height) = max(15, label ? bin_floor + 5 + label_height + 1 : 0);
+// drop: how far a slot-style shelf is lowered (card frame, G-11)
+function sortimo_min_height(label, label_height, drop = 0) = max(15, label ? bin_floor + 5 + label_height + 1 + drop : 0);
 
 function footprint_frac(fp) = [fp.x - floor(fp.x + 0.001), fp.y - floor(fp.y + 0.001)];
 

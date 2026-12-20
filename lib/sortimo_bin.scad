@@ -13,12 +13,27 @@ skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
 module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, label_text_facing = "auto",
                    scoops = [], scoop_radius = 15,
                    stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
+                   label_style = "shelf", card_lengths = [30, 20], card_depth = 8, card_thickness = 0.5,
                    anchor = BOT, spin = 0, orient = UP) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
     side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
     fp_rot = side == 1 ? footprint : [footprint.y, footprint.x];     // footprint in the shelf's frame
     shelf_y0 = top * fp_rot.y / 2 - wall;                            // back face of the shelf (its frame)
+    // label_style "slot" (G-11): the shelf drops by the card frame's thickness and a frame on top holds a card
+    // that slides in from the cavity side. The card is the longest of card_lengths that fits the edge (Q30:
+    // 30 and 20 mm); on an edge too short for any (half-cell edges) the label falls back to the text shelf.
+    card_max = floor(top * fp_rot.x - walls - 16);
+    lens = reverse(sort(card_lengths));
+    fit_len = [for (l = lens) if (l <= card_max) l];
+    want_slot = label && label_style == "slot";
+    if (want_slot && len(fit_len) == 0)
+        echo(str("WARNING: no label card fits the ", label_edge, " edge (max ", card_max, " mm, cards ", lens, "); using the text shelf"));
+    slot = want_slot && len(fit_len) > 0;
+    card = slot ? [fit_len[0], card_depth, card_thickness] : [0, 0, 0];
+    drop = slot ? card.z + 0.3 + 0.8 : 0;                            // pocket (card + 0.3) + 0.8 mm top frame
+    assert(!slot || card.y + 0.3 + 1 <= label_height, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3));
+    if (slot) echo(str("Label card (", label_edge, " edge): ", card.x, " x ", card.y, " x ", card.z, " mm"));
     opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
     text_spin = label_text_facing == "auto" || label_text_facing == opposite[search([label_edge], opposite)[0]][1] ? 0
               : label_text_facing == label_edge ? 180
@@ -45,7 +60,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 if (stacking_lip) stacking_lip(footprint, lip_height, lip_clearance);
                 // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
                 for (e = scoops) {
-                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge ? label_height + 1 : 0));
+                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge ? label_height + 1 + drop : 0));
                     if (r >= 3) scoop(footprint, e, r);
                     else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
                 }
@@ -54,13 +69,16 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 difference() {
                     dividers(footprint, zone_ratios, label ? min(height * divider_height / 100, height - 1) : height * divider_height / 100);
                     if (label) zrot(edge_angle)
-                        translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2]);
+                        translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
                 }
                 if (label) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {
-                        zrot(edge_angle) translate([0, top * fp_rot.y / 2, height]) down(1) fwd(wall) label_shelf(fp_rot, label_height, text_spin);
+                        zrot(edge_angle) {
+                            translate([0, top * fp_rot.y / 2, height]) down(1 + drop) fwd(wall) label_shelf(fp_rot, label_height, text_spin, !slot);
+                            if (slot) card_frame(fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop);
+                        }
                         vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, total_h], slices = 0));
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
@@ -193,8 +211,28 @@ module dividers(footprint, zone_ratios, height_top) {
     }
 }
 
-module label_shelf(footprint, width, text_spin = 0) {
+// Printable label card (G-15): card_size plate with raised text kept `inset` from every edge (the holders'
+// lips are 1.2 mm + 0.3 mm clearance), so it fits the outer slot (G-11) and the divider holders (G-12).
+module label_card(txt, card = [30, 8, 0.5], size = 4, text_h = 0.6, inset = 1.5) {
+    cube([card.x, card.y, card.z], anchor = BOT);
+    if (len(txt) > 0) intersection() {
+        up(card.z) text3d(txt, h = text_h, size = size, atype = "ycenter", anchor = CENTER + BOT);
+        cube([card.x - 2 * inset, card.y - 2 * inset, 10], anchor = BOT);
+    }
+}
+
+// Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
+// with 1.2 mm lips on the sides and back.
+module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2) {
+    difference() {
+        translate([-top * fp_rot.x / 2, y_front, z0]) cube([top * fp_rot.x, top * fp_rot.y / 2 - y_front, t]);
+        translate([-card.x / 2 - 0.3, y_front - 1, z0 - 0.01]) cube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
+        translate([-card.x / 2 + lip, y_front - 1, z0]) cube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
+    }
+}
+
+module label_shelf(footprint, width, text_spin = 0, show_text = true) {
     prismoid(size1 = [top * footprint.x - walls - width, .1], size2 = [top * footprint.x, width], shift = [0, -width / 2], h = width, chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK)
-        position(TOP) zrot(text_spin) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
+        if (show_text) position(TOP) zrot(text_spin) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
 }
 
