@@ -62,25 +62,42 @@ module magnet_holes(footprint, spacing = grid_spacing) {
                 polyhedron(hole[0], hole[1]);
 }
 
-// zone_ratios = [x_spec, y_spec] — ratio strings (e.g. "1,2") or numeric lists
-module dividers(footprint, zone_ratios, height) {
-    x_span = base * footprint.x;
-    y_span = base * footprint.y;
-    for (f = divider_positions(zone_ratios[0]))
-        translate([divider_center_offset(f, x_span), 0, 0])
-            up(bin_floor) prismoid(
-                size1 = [wall, footprint.y * base - wall],
-                size2 = [wall, footprint.y * top - wall],
-                h = height - bin_floor, anchor = BOT);
-    for (f = divider_positions(zone_ratios[1]))
-        translate([0, divider_center_offset(f, y_span), 0])
-            up(bin_floor) prismoid(
-                size1 = [footprint.x * base - wall, wall],
-                size2 = [footprint.x * top - wall, wall],
-                h = height - bin_floor, anchor = BOT);
+// zone_ratios = [x_spec, y_spec] — ratio strings (e.g. "1,2") or numeric lists.
+// Dividers are placed and sized against the real cavity (the inner wall tapers outward from
+// bin_floor to the rim), so zones have the requested clear widths at the floor and each divider
+// overlaps the inner wall by wall/2 at every height, never reaching the outer face.
+function _cavity_at(footprint, z) =
+    bin_floor_plan(footprint) + [1, 1] * taper * (z - bin_floor) / (height - bin_floor);
+
+function _divider_centers(ratios_spec, cavity) =
+    let(w = [for (r = _as_ratios(ratios_spec)) max(1, r)], n = len(w))
+    n < 2 ? [] :
+    let(clear = cavity - (n - 1) * wall, total = _sum_list(w))
+    [for (i = [1 : n - 1]) -cavity / 2 + clear * _prefix_sum(w, i) / total + (i - 0.5) * wall];
+
+module dividers(footprint, zone_ratios, height_top) {
+    z1 = max(height_top, bin_floor + 1);      // v1.3 errored when divider top was below the floor
+    c0 = _cavity_at(footprint, bin_floor);
+    c1 = _cavity_at(footprint, z1);
+    // Clip to the cavity grown by wall/2, same 7 mm corner chamfer: a divider end that lands in a
+    // chamfered corner then stops inside the wall instead of poking through the outer face.
+    clip = skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
+                z = [bin_floor, z1], slices = 0);
+    intersection() {
+        union() {
+            for (x = _divider_centers(zone_ratios[0], c0.x))
+                translate([x, 0, bin_floor])
+                    prismoid(size1 = [wall, c0.y + wall], size2 = [wall, c1.y + wall], h = z1 - bin_floor, anchor = BOT);
+            for (y = _divider_centers(zone_ratios[1], c0.y))
+                translate([0, y, bin_floor])
+                    prismoid(size1 = [c0.x + wall, wall], size2 = [c1.x + wall, wall], h = z1 - bin_floor, anchor = BOT);
+        }
+        vnf_polyhedron(clip);
+    }
 }
 
 module label_shelf(footprint, width) {
     prismoid(size1 = [top * footprint.x - walls - width, .1], size2 = [top * footprint.x, width], shift = [0, -width / 2], h = width, chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK)
         position(TOP) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
 }
+

@@ -17,25 +17,26 @@ function _split_on(s, sep) =
 
 function _trimmed_uint(s) = max(1, _parse_uint(s));
 
-// "1,2" / "1:2" / "1" → [1,2] / [1,2] / [1]
-function parse_zone_ratios(s) =
-    len(s) == 0 ? [1] :
-    search(",", s) != [] ? [for (t = _split_on(s, ",")) _trimmed_uint(t)] :
-    search(":", s) != [] ? [for (t = _split_on(s, ":")) _trimmed_uint(t)] :
-    [_trimmed_uint(s)];
+// "1,2" / "1:2" / "1, 2" / "1.5:1" → numbers. Spaces ignored; "," and ":" both separate;
+// a token that is not a positive number becomes 1 (and is echoed as a warning).
+function parse_zone_ratios(s) = len(str_strip(s, " ")) == 0 ? [1] :
+    let(toks = [for (t = str_split(str_replace_char(str_strip(s, " "), ":", ","), ",")) str_strip(t, " ")],
+        vals = [for (t = toks) let(v = parse_num(t)) is_num(v) && v > 0 ? v : 1],
+        bad  = [for (t = toks) let(v = parse_num(t)) if (!(is_num(v) && v > 0)) t])
+    len(bad) > 0 ? echo(str("WARNING: zone ratio(s) ", bad, " are not positive numbers; using 1")) vals : vals;
 
 function _as_ratios(spec) = is_string(spec) ? parse_zone_ratios(spec) : spec;
 
 function _sum_list(l, i = 0, acc = 0) =
-    i >= len(l) ? acc : _sum_list(l, i + 1, acc + max(1, l[i]));
+    i >= len(l) ? acc : _sum_list(l, i + 1, acc + l[i]);
 
-function _prefix_sum(ratios, n) = _sum_list([for (j = [0 : n - 1]) max(1, ratios[j])]);
+function _prefix_sum(ratios, n) = _sum_list([for (j = [0 : n - 1]) ratios[j]]);
 
 // Cumulative fractions (0–1) from the left edge; n zones → n−1 divider positions.
 function divider_positions(spec) =
     let(ratios = _as_ratios(spec))
     len(ratios) < 2 ? [] :
-    let(weights = [for (r = ratios) max(1, r)], total = _sum_list(weights))
+    let(weights = ratios, total = _sum_list(weights))
     [for (i = [1 : len(weights) - 1]) _prefix_sum(weights, i) / total];
 
 // Offset from bin center along an axis; span is base * footprint axis.
