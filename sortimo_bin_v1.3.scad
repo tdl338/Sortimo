@@ -30,6 +30,8 @@ divider_height = 100;  //[5:5:100]
 /* [Labels] */
 label = true;
 label_edge = "back"; // [back, front, left, right]
+// Side of the bin the reader stands on; auto = opposite the label edge
+label_text_facing = "auto"; // [auto, front, back, left, right]
 label_height = 10;   //[7:15]
 label_text = "";
 text_size = 8;     //[3:0.5:15]
@@ -44,4 +46,4 @@ zone_ratios = [zone_ratios_x, zone_ratios_y];
 
 include <lib/sortimo_bin.scad>
 
-sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets);
+sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing);

@@ -8,12 +8,19 @@ include <divider_layout.scad>
 skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
 
 // label_edge: "back" (v1.3), "front", "left", "right". magnets: false leaves the magnet recesses solid.
-module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, anchor = BOT, spin = 0, orient = UP) {
+// label_text_facing: the bin side the reader stands on. "auto" = opposite the label edge (as v1.3: a back label
+// reads from the front); the label's own edge turns the text 180 deg. Sides across the shelf are not allowed.
+module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, label_text_facing = "auto", anchor = BOT, spin = 0, orient = UP) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
     side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
     fp_rot = side == 1 ? footprint : [footprint.y, footprint.x];     // footprint in the shelf's frame
     shelf_y0 = top * fp_rot.y / 2 - wall;                            // back face of the shelf (its frame)
+    opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
+    text_spin = label_text_facing == "auto" || label_text_facing == opposite[search([label_edge], opposite)[0]][1] ? 0
+              : label_text_facing == label_edge ? 180
+              : assert(false, str("label_text_facing must be auto, ", label_edge, " or ", opposite[search([label_edge], opposite)[0]][1],
+                                  " for a ", label_edge, " label, got ", label_text_facing));
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
@@ -37,7 +44,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {
-                        zrot(edge_angle) translate([0, top * fp_rot.y / 2, height]) down(1) fwd(wall) label_shelf(fp_rot, label_height);
+                        zrot(edge_angle) translate([0, top * fp_rot.y / 2, height]) down(1) fwd(wall) label_shelf(fp_rot, label_height, text_spin);
                         vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, height], slices = 0));
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
@@ -127,8 +134,8 @@ module dividers(footprint, zone_ratios, height_top) {
     }
 }
 
-module label_shelf(footprint, width) {
+module label_shelf(footprint, width, text_spin = 0) {
     prismoid(size1 = [top * footprint.x - walls - width, .1], size2 = [top * footprint.x, width], shift = [0, -width / 2], h = width, chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK)
-        position(TOP) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
+        position(TOP) zrot(text_spin) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
 }
 
