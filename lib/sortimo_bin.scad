@@ -14,10 +14,12 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                    scoops = [], scoop_radius = 15,
                    stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
                    label_style = "shelf", card_lengths = [30, 20], card_depth = 8, card_thickness = 0.5,
-                   anchor = BOT, spin = 0, orient = UP) {
+                   divider_labels = [], anchor = BOT, spin = 0, orient = UP) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
     side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
+    // T27: with a label, dividers stop at the shelf's top face (1 mm under the rim) everywhere.
+    div_top = label ? min(height * divider_height / 100, height - 1) : height * divider_height / 100;
     fp_rot = side == 1 ? footprint : [footprint.y, footprint.x];     // footprint in the shelf's frame
     shelf_y0 = top * fp_rot.y / 2 - wall;                            // back face of the shelf (its frame)
     // label_style "slot" (G-11): the shelf drops by the card frame's thickness and a frame on top holds a card
@@ -34,6 +36,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     drop = slot ? card.z + 0.3 + 0.8 : 0;                            // pocket (card + 0.3) + 0.8 mm top frame
     assert(!slot || card.y + 0.3 + 1 <= label_height, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3));
     if (slot) echo(str("Label card (", label_edge, " edge): ", card.x, " x ", card.y, " x ", card.z, " mm"));
+    // Divider label holders (G-12/G-13): one per entry [col, row, face]; col 0 = leftmost (-X), row 0 = front (-Y),
+    // face = the compartment's left/right/front/back side, which must be a divider. Bad entries: WARNING, skipped.
+    dl_notch = 12;                                                      // finger notch in the divider behind the card
+    holders = _divider_holders(footprint, zone_ratios, is_string(divider_labels) ? _parse_divider_labels(divider_labels) : divider_labels,
+                               lens, card_depth, card_thickness, div_top, label ? label_edge : "", label_height,
+                               scoops, scoop_radius, stacking_lip);
+    for (h = holders) echo(str("Divider label card ", h[5], ": ", h[4], " x ", card_depth, " x ", card_thickness, " mm"));
+    if (dl_debug) for (h = holders) echo(str("DLH ", h));
     opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
     text_spin = label_text_facing == "auto" || label_text_facing == opposite[search([label_edge], opposite)[0]][1] ? 0
               : label_text_facing == label_edge ? 180
@@ -64,12 +74,18 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     if (r >= 3) scoop(footprint, e, r);
                     else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
                 }
-                // With a label, dividers are capped at the shelf's top face (1 mm under the rim) everywhere, so
-                // none stand above the label; inside the shelf strip they also stop at that face.
+                // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 difference() {
-                    dividers(footprint, zone_ratios, label ? min(height * divider_height / 100, height - 1) : height * divider_height / 100);
+                    dividers(footprint, zone_ratios, div_top);
                     if (label) zrot(edge_angle)
                         translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
+                    for (h = holders) _place_holder(h) translate([-dl_notch / 2, -0.01, h[3] - 2]) cube([dl_notch, wall + 0.02, 10]);
+                }
+                // Divider label holders (G-12/G-13), clipped to the cavity.
+                if (len(holders) > 0) intersection() {
+                    for (h = holders) _place_holder(h) divider_card_holder([h[4], card_depth, card_thickness], h[3]);
+                    vnf_polyhedron(skin([rect(_cavity_at(footprint, bin_floor), chamfer = 7), rect(_cavity_at(footprint, height), chamfer = 7)],
+                                        z = [bin_floor, height], slices = 0));
                 }
                 if (label) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
@@ -210,6 +226,96 @@ module dividers(footprint, zone_ratios, height_top) {
         vnf_polyhedron(clip);
     }
 }
+
+// ---- Divider label holders (G-12/G-13) ----
+// Canonical holder: divider face in the plane y = 0, holder sticking out toward -y (into the compartment),
+// centred on x = 0. The card drops in from the top into a pocket against the divider face; the front plate has
+// a window (lips 1.2 mm on the sides and bottom, open at the top); the underside is a 45 deg chamfer (no support).
+// The holder top is 2 mm under the divider top, the card top 0.3 mm under it; a notch in the divider exposes the
+// card's back for a pinch grip.
+module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0) {
+    pk = card.z + 0.3; T = pk + plate;
+    zp = div_top - card.y - 0.3; zt = div_top - 2; zb = zp - floor_t;
+    L = card.x + 0.6 + 2 * lip;
+    difference() {
+        union() {
+            translate([-L / 2, -T, zb]) cube([L, T + 0.01, zt - zb]);
+            hull() {
+                translate([-L / 2, -T, zb]) cube([L, T + 0.01, 0.01]);
+                translate([-L / 2, 0, zb - T]) cube([L, 0.02, 0.01]);       // edge on the divider face: exact 45 deg
+            }
+        }
+        translate([-card.x / 2 - 0.3, -pk, zp]) cube([card.x + 0.6, pk, zt - zp + 1]);
+        translate([-card.x / 2 + lip, -T - 1, zp + lip]) cube([card.x - 2 * lip, T + 1 - pk + 0.01, zt - zp]);
+    }
+}
+// h = [x, y, angle, div_top]: holder origin on the divider face, rotation from canonical.
+module _place_holder(h) translate([h[0], h[1], 0]) zrot(h[2]) children();
+
+function _parse_divider_labels(s) =
+    [for (t = str_split(s, ";")) let(p = [for (q = str_split(t, ",")) str_strip(q, " ")])
+        if (len(p) == 3) [parse_int(p[0]), parse_int(p[1]), p[2]]
+        else if (len(str_strip(t, " ")) > 0) [undef, undef, t]];
+
+// Validated holders [x, y, angle, div_top, card length, entry]: each gets the longest card in `lens` (sorted
+// longest first) that fits its clear span and clears the finger scoops; WARNING and skip when none fits.
+function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on = false, quiet = false) =
+    let(c0 = _cavity_at(footprint, bin_floor),
+        dx = _divider_centers(zr[0], c0.x), dy = _divider_centers(zr[1], c0.y),
+        nx = len(dx) + 1, ny = len(dy) + 1,
+        T = ct + 0.3 + 0.8,
+        zbot = div_top - cd - 0.3 - 1.0 - T,                          // lowest point (bottom of the 45 deg chamfer)
+        cz = _cavity_at(footprint, max(bin_floor, zbot)),              // the cavity widens upward, so this is the tightest
+        // end margin at an outer wall: 0.2 mm, plus however far the lip's ledge (from height - 2.5 to 1.5 mm in at
+        // height - 0.5) reaches past the holder's 1.2 mm solid end wall into the pocket at the holder's top
+        m = 0.2 + (lip_on ? max(0, min(1.5, (div_top - 2 - (height - 2.5)) * 0.75) - 1.2) : 0),
+        strip_x = top * footprint.x / 2 - wall - label_h, strip_y = top * footprint.y / 2 - wall - label_h)
+    [for (e = entries) let(
+        i = e[0], j = e[1], f = e[2],
+        ok_idx = is_num(i) && is_num(j) && i >= 0 && i < nx && j >= 0 && j < ny,
+        xd = ok_idx && (f == "left" || f == "right"),
+        div = !ok_idx ? undef : f == "right" ? (i < nx - 1 ? dx[i] - wall / 2 : undef) : f == "left" ? (i > 0 ? dx[i - 1] + wall / 2 : undef)
+            : f == "back" ? (j < ny - 1 ? dy[j] - wall / 2 : undef) : f == "front" ? (j > 0 ? dy[j - 1] + wall / 2 : undef) : undef,
+        v = !is_undef(div),
+        // clear span along the divider: crossing dividers, outer walls (margin m), and the label strip
+        lo0 = !v ? 0 : xd ? (j == 0 ? -cz.y / 2 + m : dy[j - 1] + wall / 2) : (i == 0 ? -cz.x / 2 + m : dx[i - 1] + wall / 2),
+        hi0 = !v ? 0 : xd ? (j == ny - 1 ? cz.y / 2 - m : dy[j] - wall / 2) : (i == nx - 1 ? cz.x / 2 - m : dx[i] - wall / 2),
+        lo1 = max(lo0, xd ? (label_edge == "front" ? -strip_y : -1e9) : (label_edge == "left" ? -strip_x : -1e9)),
+        hi1 = min(hi0, xd ? (label_edge == "back" ? strip_y : 1e9) : (label_edge == "right" ? strip_x : 1e9)),
+        // Two holders in one compartment corner: the left/right one yields at the crossing divider, so its body ends
+        // 0.2 mm short of the back/front holder's card (0.15 .. 0.15 + ct off that face). Only a placed partner counts.
+        yv = 0.15 + ct + 0.2,
+        has = function(q) len([for (k = entries) if (k == q) 1]) > 0,
+        pf = xd && j > 0 && has([i, j, "front"]) ? _divider_holders(footprint, zr, [[i, j, "front"]], lens, cd, ct, div_top,
+                 label_edge, label_h, scoops, scoop_r, lip_on, true) : [],
+        pb = xd && j < ny - 1 && has([i, j, "back"]) ? _divider_holders(footprint, zr, [[i, j, "back"]], lens, cd, ct, div_top,
+                 label_edge, label_h, scoops, scoop_r, lip_on, true) : [],
+        lo = lo1 + (len(pf) > 0 ? yv : 0), hi = hi1 - (len(pb) > 0 ? yv : 0),
+        partner = len(pf) > 0 ? " front" : len(pb) > 0 ? " back" : "",
+        mid = (lo + hi) / 2,
+        ang = f == "back" ? 0 : f == "front" ? 180 : f == "right" ? -90 : 90,
+        span_ok = !v ? [] : [for (l = lens) if (hi - lo >= l + 3) l],
+        fits = !v ? [] : [for (l = lens) let(
+                   L = l + 3,
+                   bx = xd ? (f == "right" ? [div - T, div] : [div, div + T]) : [mid - L / 2, mid + L / 2],
+                   by = xd ? [mid - L / 2, mid + L / 2] : (f == "back" ? [div - T, div] : [div, div + T]),
+                   dist = [for (w = scoops) w == "back" ? c0.y / 2 - by[1] : w == "front" ? by[0] + c0.y / 2
+                                          : w == "right" ? c0.x / 2 - bx[1] : bx[0] + c0.x / 2],
+                   sc_top = max([0, for (k = dist) k < scoop_r ? bin_floor + scoop_r - sqrt(scoop_r * scoop_r - (scoop_r - max(0, k)) ^ 2) : 0]))
+               if (hi - lo >= L && sc_top <= zbot) l],
+        why = is_undef(i) ? str("can't read \"", f, "\" (use col,row,face)")
+            : !ok_idx ? str("no compartment [", i, ", ", j, "] (", nx, " x ", ny, ")")
+            : !v ? str("compartment [", i, ", ", j, "] has no divider on its ", f, " side")
+            : zbot < bin_floor + 1 ? str("divider too low for a ", cd, " mm card (needs a ", bin_floor + 1 + cd + 0.3 + 1 + T, " mm divider top)")
+            : len(span_ok) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side has ", round((hi - lo) * 10) / 10,
+                                   " mm clear", partner == "" ? "" : str(" (", yv, " mm left for the", partner, " holder in the same corner)"),
+                                   "; the shortest card (", min(lens), " mm) needs ", min(lens) + 3, " mm")
+            : len(fits) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side: a finger scoop rises above the holder's bottom (z ",
+                                   round(zbot * 10) / 10, "); raise the dividers or drop the scoop")
+            : "",
+        warned = why == "" ? 0 : quiet ? 1 : echo(str("WARNING: divider label ", e, " skipped: ", why)) 1)
+        if (warned == 0) (xd ? [div, mid, ang, div_top, fits[0], e] : [mid, div, ang, div_top, fits[0], e])
+    ];
 
 // Printable label card (G-15): card_size plate with raised text kept `inset` from every edge (the holders'
 // lips are 1.2 mm + 0.3 mm clearance), so it fits the outer slot (G-11) and the divider holders (G-12).

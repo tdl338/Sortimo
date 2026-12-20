@@ -36,6 +36,8 @@ label_style = "shelf"; // [shelf, slot]
 card_lengths = [30, 20];
 card_depth = 8;        // [6:0.5:10]
 card_thickness = 0.5;  // [0.3:0.1:1]
+// Divider labels: "col,row,face; ..." (col 0 = leftmost, row 0 = front; face = left/right/front/back divider)
+divider_labels = "";
 
 // Side of the bin the reader stands on; auto = opposite the label edge
 label_text_facing = "auto"; // [auto, front, back, left, right]
@@ -65,6 +67,7 @@ lip_height = 2.5; // [1:0.5:4]
 magnets = true;
 
 /* [Hidden] */
+dl_debug = false;   // echo divider label holder placements (tests)
 footprint = [footprint_x, footprint_y];
 total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height, label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
@@ -79,4 +82,4 @@ else sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magn
             scoops = [for (e = [["front", scoop_front], ["back", scoop_back], ["left", scoop_left], ["right", scoop_right]]) if (e[1]) e[0]],
             scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height,
             label_style = label_style, card_lengths = card_lengths,
-            card_depth = card_depth, card_thickness = card_thickness);
+            card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels);
