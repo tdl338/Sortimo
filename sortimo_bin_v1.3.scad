@@ -43,16 +43,23 @@ scoop_left = false;
 scoop_right = false;
 scoop_radius = 15; // [5:1:30]
 
+/* [Stacking] */
+stacking_lip = false;
+lip_height = 2.5; // [1:0.5:4]
+
 /* [Magnets] */
 magnets = true;
 
 /* [Hidden] */
 footprint = [footprint_x, footprint_y];
-height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height));
+total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height) + (stacking_lip ? lip_height : 0));
+// Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
+height = stacking_lip ? total_height - lip_height : total_height;
+if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
 zone_ratios = [zone_ratios_x, zone_ratios_y];
 
 include <lib/sortimo_bin.scad>
 
 sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing,
             scoops = [for (e = [["front", scoop_front], ["back", scoop_back], ["left", scoop_left], ["right", scoop_right]]) if (e[1]) e[0]],
-            scoop_radius = scoop_radius);
+            scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height);

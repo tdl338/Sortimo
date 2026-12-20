@@ -12,6 +12,7 @@ skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
 // reads from the front); the label's own edge turns the text 180 deg. Sides across the shelf are not allowed.
 module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, label_text_facing = "auto",
                    scoops = [], scoop_radius = 15,
+                   stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
                    anchor = BOT, spin = 0, orient = UP) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
@@ -26,9 +27,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
+    // Q31: with a stacking lip, `height` is the body and the lip sits on top. The outer wall keeps the taper of a
+    // plain bin of the total height (rect1 at the floor -> rect2 at the lip top), so the fit-tested outer shell is
+    // unchanged; rect2b is that outline at the body top (= rect2 without a lip).
+    total_h = stacking_lip ? height + lip_height : height;
+    rect2b = rect([top * footprint.x, top * footprint.y] - [1, 1] * taper * (1 - (height - bin_floor) / (total_h - bin_floor)), chamfer = 7);
     rect3 = rect([top * footprint.x - walls, top * footprint.y - walls], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - walls, top * footprint.y - taper - walls], chamfer = 7);
-    shell = skin([rect0, rect1, rect2, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
+    shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
     attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
         down(height / 2)
         // Plain difference(): the cutouts (z < 2.5) never touch dividers (z >= bin_floor) or the label shelf,
@@ -36,6 +42,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         difference() {
             union() {
                 vnf_polyhedron(shell);
+                if (stacking_lip) stacking_lip(footprint, lip_height, lip_clearance);
                 // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
                 for (e = scoops) {
                     r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge ? label_height + 1 : 0));
@@ -54,7 +61,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {
                         zrot(edge_angle) translate([0, top * fp_rot.y / 2, height]) down(1) fwd(wall) label_shelf(fp_rot, label_height, text_spin);
-                        vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, height], slices = 0));
+                        vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, total_h], slices = 0));
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
                     let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
@@ -121,6 +128,30 @@ function _divider_centers(ratios_spec, cavity) =
     n < 2 ? [] :
     let(clear = cavity - (n - 1) * wall, total = _sum_list(w))
     [for (i = [1 : n - 1]) -cavity / 2 + clear * _prefix_sum(w, i) / total + (i - 0.5) * wall];
+
+// Stacking (G-10). A bin's bottom (top*fp - 4) is smaller than the rim opening (top*fp - 3), so without help bins
+// nest. The ledge (top face at the rim, opening top*fp - 6, 45 deg underside) carries the upper bin's bottom;
+// the lip (above the rim, outer face = the rim's outer outline, so the footprint is unchanged) follows the upper
+// bin's base chamfer (1.5 mm in over 4 mm) with lip_clearance per side and stops it sliding.
+module stacking_lip(footprint, h, c, ledge = 1.5) {
+    fp = top * footprint;
+    up_bot = fp - [1, 1] * (taper + wall);                   // upper bin's bottom outline
+    up_at = function(z) up_bot + [1, 1] * wall * z / bin_floor;   // its width z mm up (rect0 -> rect1 widens by wall)
+    difference() {
+        union() {
+            let(in0 = taper * (1 - (height - bin_floor) / (height + h - bin_floor)))   // continues the plain-bin taper
+                vnf_polyhedron(skin([rect(fp - [1, 1] * in0, chamfer = 7), rect(fp, chamfer = 7)], z = [height, height + h], slices = 0));
+            vnf_polyhedron(skin([rect(fp - [1, 1] * (walls - 1), chamfer = 7), rect(fp - [1, 1] * (walls - 1), chamfer = 7)],
+                                z = [height - ledge - 1, height], slices = 0));
+        }
+        vnf_polyhedron(skin([rect(up_bot + [2, 2] * c, chamfer = 7), rect(up_at(h) + [2, 2] * c, chamfer = 7)],
+                            z = [height, height + h + 0.01], slices = 0));
+        // ledge: open below (45 deg) to the inner wall, opening fp - walls - 2*ledge at the top
+        vnf_polyhedron(skin([rect(fp - [1, 1] * (walls - 0.2), chamfer = 7), rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7),
+                             rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7)],
+                            z = [height - ledge - 1.01, height - 0.5, height + 0.01], slices = 0));
+    }
+}
 
 function _edge_angle(e) = e == "back" ? 0 : e == "left" ? 90 : e == "front" ? 180 : e == "right" ? 270
     : assert(false, str("edge must be back/front/left/right, got ", e));
