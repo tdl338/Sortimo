@@ -1,0 +1,41 @@
+/* 
+    Bin Generator for Sortimo T-Boxx 320. 
+    Version 1.3
+    Copyright © 2026 By Richard A. Milewski
+    All Rights Reserved
+    Released under the BSD 2-Clause License
+    https://opensource.org/license/bsd-2-clause
+*/
+
+include <BOSL2/std.scad>
+include <lib/dimensions.scad>
+
+/* [Footprint] */
+footprint_x = 1;      //[0.5:0.5:6]
+footprint_y = 1;      //[0.5:0.5:6]
+
+/* [Height] */
+bin_height = 0; // [0:"H63 - 63mm", 1:"H95 - 95mm"]
+
+/* [Dividers] */
+// Relative zone sizes along X (comma or colon separated). Examples: 1 | 1,2 | 1:2 | 1,1,1
+zone_ratios_x = "1";
+// Relative zone sizes along Y
+zone_ratios_y = "1";
+// (% of bin height)
+divider_height = 100;  //[5:5:100]
+
+/* [Labels] */
+label = true;
+label_height = 10;   //[7:15]
+label_text = "";
+text_size = 8;     //[3:0.5:15]
+
+/* [Hidden] */
+footprint = [footprint_x, footprint_y];
+height = sortimo_bin_height(bin_height);
+zone_ratios = [zone_ratios_x, zone_ratios_y];
+
+include <lib/sortimo_bin.scad>
+
+sortimo_bin(footprint, zone_ratios);
