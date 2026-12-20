@@ -54,15 +54,17 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
 module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove = 2.25, r = 5.5, $fn = 72) {
     grid_n   = [floor(size.x) + 1, floor(size.y) + 1];
     grid_ofs = -footprint_frac(size) * spacing / 2;
-    outer = prismoid(unit, unit, h = depth, rounding = r, anchor = BOT);
-    inner = prismoid(unit - 2 * groove, unit - 2 * groove, h = depth + 0.02, rounding = max(0, r - groove), anchor = BOT);
+    // Native rings: exactly the points BOSL2 prismoid(..., rounding) generates (checked with == in OpenSCAD),
+    // without its ~140 ms of script work per call.
+    outer = _rr_ring(unit, r, $fn);
+    inner = _rr_ring(unit - 2 * groove, max(0, r - groove), $fn);
     arm = spacing - unit;
     translate([grid_ofs.x, grid_ofs.y, 0])
         for (i = [0 : grid_n.x - 1], j = [0 : grid_n.y - 1])
             translate([(i - (grid_n.x - 1) / 2) * spacing, (j - (grid_n.y - 1) / 2) * spacing, 0]) {
                 difference() {
-                    polyhedron(outer[0], outer[1]);
-                    down(0.01) polyhedron(inner[0], inner[1]);
+                    linear_extrude(depth) polygon(outer);
+                    translate([0, 0, -0.01]) linear_extrude(depth + 0.02) polygon(inner);
                 }
                 for (d = [-5.5, 5.5]) {
                     translate([unit / 2, d - groove / 2, 0]) cube([arm, groove, depth]);
@@ -70,6 +72,11 @@ module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove 
                 }
             }
 }
+
+// Rounded square outline (side s, corner radius r, $fn segments per circle), centered.
+function _rr_ring(s, r, fn) = let(n = fn / 4, c = s / 2 - r)
+    [for (k = [0:3]) let(cx = [-c, c, c, -c][k], cy = [-c, -c, c, c][k], a0 = 180 + 90 * k)
+        for (i = [0:n]) [cx + r * cos(a0 + 90 * i / n), cy + r * sin(a0 + 90 * i / n)]];
 
 module magnet_holes(footprint, spacing = grid_spacing) {
     n    = [ceil(footprint.x), ceil(footprint.y)];
