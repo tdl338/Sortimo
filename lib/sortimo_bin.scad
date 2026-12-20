@@ -7,7 +7,13 @@ include <divider_layout.scad>
 // skin_slices: v1.3 used 10; the profiles only change size, so fewer slices give the same solid (verify).
 skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
 
-module sortimo_bin(footprint, zone_ratios, anchor = BOT, spin = 0, orient = UP) {
+// label_edge: "back" (v1.3), "front", "left", "right". magnets: false leaves the magnet recesses solid.
+module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, anchor = BOT, spin = 0, orient = UP) {
+    edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
+               : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
+    side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
+    fp_rot = side == 1 ? footprint : [footprint.y, footprint.x];     // footprint in the shelf's frame
+    shelf_y0 = top * fp_rot.y / 2 - wall;                            // back face of the shelf (its frame)
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
@@ -22,10 +28,23 @@ module sortimo_bin(footprint, zone_ratios, anchor = BOT, spin = 0, orient = UP) 
             union() {
                 vnf_polyhedron(shell);
                 dividers(footprint, zone_ratios, height * divider_height / 100);
-                if (label) translate([0, top * footprint.y / 2, height]) down(1) fwd(wall) label_shelf(footprint, label_height);
+                if (label) {
+                    // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
+                    // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
+                    intersection() {
+                        zrot(edge_angle) translate([0, top * fp_rot.y / 2, height]) down(1) fwd(wall) label_shelf(fp_rot, label_height);
+                        vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, height], slices = 0));
+                    }
+                    // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
+                    let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
+                        ds  = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor)[side]))
+                    for (d = ds) if (sgn * d + wall / 2 > shelf_y0 - label_height)
+                        echo(str("WARNING: divider at ", d, " mm sits under the ", label_edge, " label shelf"));
+                }
             }
+            // Half cells are always on +X / +Y (as v1.3); half bins are rotated to fit (G-02).
             base_cutout(footprint, groove = 2.25);
-            magnet_holes(footprint);
+            if (magnets) magnet_holes(footprint);
         }
         children();
     }

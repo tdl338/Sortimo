@@ -11,7 +11,14 @@ bin_floor = 4;
 h63   = 63.5;
 h95   = 95.5;
 
-function sortimo_bin_height(bin_height_sel) = bin_height_sel == 0 ? h63 : h95;
+// sel: 0 = H63, 1 = H95, 2 = custom (mm). A custom height below min_h is raised to min_h with a WARNING.
+function sortimo_bin_height(bin_height_sel, custom = h63, min_h = 15) =
+    let(h = bin_height_sel == 0 ? h63 : bin_height_sel == 1 ? h95 : custom)
+    h >= min_h ? h : echo(str("WARNING: bin height ", h, " mm is below the minimum ", min_h, " mm; using ", min_h)) min_h;
+
+// Floor guard: at least 15 mm, and with a label the shelf (label_height, hung 1 mm below the rim)
+// must clear the floor by 5 mm.
+function sortimo_min_height(label, label_height) = max(15, label ? bin_floor + 5 + label_height + 1 : 0);
 
 function footprint_frac(fp) = [fp.x - floor(fp.x + 0.001), fp.y - floor(fp.y + 0.001)];
 

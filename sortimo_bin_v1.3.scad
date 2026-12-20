@@ -11,11 +11,13 @@ include <BOSL2/std.scad>
 include <lib/dimensions.scad>
 
 /* [Footprint] */
-footprint_x = 1;      //[0.5:0.5:6]
-footprint_y = 1;      //[0.5:0.5:6]
+footprint_x = 1;      //[0.5:0.5:8]
+footprint_y = 1;      //[0.5:0.5:8]
 
 /* [Height] */
-bin_height = 0; // [0:"H63 - 63mm", 1:"H95 - 95mm"]
+bin_height = 0; // [0:"H63 - 63mm", 1:"H95 - 95mm", 2:"Custom"]
+// Used when bin_height is Custom
+custom_height = 45; // [15:0.5:150]
 
 /* [Dividers] */
 // Relative zone sizes along X (comma or colon separated). Examples: 1 | 1,2 | 1:2 | 1,1,1
@@ -27,15 +29,19 @@ divider_height = 100;  //[5:5:100]
 
 /* [Labels] */
 label = true;
+label_edge = "back"; // [back, front, left, right]
 label_height = 10;   //[7:15]
 label_text = "";
 text_size = 8;     //[3:0.5:15]
 
+/* [Magnets] */
+magnets = true;
+
 /* [Hidden] */
 footprint = [footprint_x, footprint_y];
-height = sortimo_bin_height(bin_height);
+height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height));
 zone_ratios = [zone_ratios_x, zone_ratios_y];
 
 include <lib/sortimo_bin.scad>
 
-sortimo_bin(footprint, zone_ratios);
+sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets);
