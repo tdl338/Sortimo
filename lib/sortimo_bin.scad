@@ -34,9 +34,10 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         difference() {
             union() {
                 vnf_polyhedron(shell);
-                // Dividers stop at the shelf's top face inside the shelf strip, so none rise through the label.
+                // With a label, dividers are capped at the shelf's top face (1 mm under the rim) everywhere, so
+                // none stand above the label; inside the shelf strip they also stop at that face.
                 difference() {
-                    dividers(footprint, zone_ratios, height * divider_height / 100);
+                    dividers(footprint, zone_ratios, label ? min(height * divider_height / 100, height - 1) : height * divider_height / 100);
                     if (label) zrot(edge_angle)
                         translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2]);
                 }
