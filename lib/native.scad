@@ -9,6 +9,10 @@
 // and primitives below are the built-ins. Everything that needs BOSL2 (rect, skin, prismoid VNFs, anchor
 // matrices) is computed there with BOSL2 functions and passed in as data. Each module applies the same
 // transforms, in the same order, as the BOSL2 module it replaces, so the geometry is unchanged.
+//
+// The dimensions a bin file may reassign (wall, bin_floor, top, grid_spacing) are passed in as arguments:
+// this file has its own copy of dimensions.scad, and a top-level assignment in the including file does not
+// reach it (a -D override does).
 
 include <dimensions.scad>
 
@@ -78,7 +82,7 @@ module _nlip(a, b, c, d)
     }
 
 // Finger scoop along the edge turned by `angle`; fr = cavity size in that frame, clip = VNF. $fn comes from scoop().
-module _nscoop(fr, r, angle, clip)
+module _nscoop(fr, r, angle, clip, wall, bin_floor)
     intersection() {
         rotate(angle) difference() {
             translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
@@ -123,28 +127,29 @@ module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0)
 module _nholders(holders, cd, ct)
     for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) divider_card_holder([h[4], cd, ct], h[3]);
 // The finger notch in the divider behind each holder (width w).
-module _nnotches(holders, w)
+module _nnotches(holders, w, wall)
     for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) translate([-w / 2, -0.01, h[3] - 2]) _ncube([w, wall + 0.02, 10]);
 
 // Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
-// with 1.2 mm lips on the sides and back.
-module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2) {
+// with 1.2 mm lips on the sides and back. rim = the bin's top outer size per unit (dimensions.scad `top`).
+module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2, rim = top) {
     difference() {
-        translate([-top * fp_rot.x / 2, y_front, z0]) _ncube([top * fp_rot.x, top * fp_rot.y / 2 - y_front, t]);
+        translate([-rim * fp_rot.x / 2, y_front, z0]) _ncube([rim * fp_rot.x, rim * fp_rot.y / 2 - y_front, t]);
         translate([-card.x / 2 - 0.3, y_front - 1, z0 - 0.01]) _ncube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
         translate([-card.x / 2 + lip, y_front - 1, z0]) _ncube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
     }
 }
 
 // Label shelf (prismoid data p, anchored TOP + BACK) with its text on the top face, plus the card frame (slot).
-// moves: the three translations that place the shelf; tx = [show, text, size, text matrix, spin].
+// moves: the three translations that place the shelf; tx = [show, text, size, text matrix, spin];
+// frame = card_frame() arguments [fp_rot, y_front, z0, card, t, rim].
 module _nlabel(angle, moves, p, tx, slot, frame)
     rotate(angle) {
         translate(moves[0]) translate(moves[1]) translate(moves[2]) multmatrix(p[1]) {
             translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
             if (tx[0]) translate(p[3]) rotate(tx[4]) color("blue") _ntext(tx[1], 0.6, tx[2], tx[3]);
         }
-        if (slot) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4]);
+        if (slot) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4], rim = frame[5]);
     }
 
 // Printable label card (G-15); text matrix m from sortimo_bin.scad.

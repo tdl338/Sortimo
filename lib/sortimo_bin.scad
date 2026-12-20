@@ -4,6 +4,7 @@ include <BOSL2/std.scad>
 include <dimensions.scad>
 include <divider_layout.scad>
 // Geometry from OpenSCAD built-ins (`use`, so BOSL2's wrappers don't apply there); see native.scad (T34).
+// Its modules get wall, bin_floor, top and grid_spacing as arguments from here (see its header).
 use <native.scad>
 
 // skin_slices: v1.3 used 10; the profiles only change size, so fewer slices give the same solid (verify).
@@ -81,7 +82,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 difference() {
                     dividers(footprint, zone_ratios, div_top);
                     if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
-                    _nnotches(holders, dl_notch);
+                    _nnotches(holders, dl_notch, wall);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
                 if (len(holders) > 0) intersection() {
@@ -97,7 +98,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                         _nlabel(edge_angle, [[0, top * fp_rot.y / 2, height], [0, 0, -(1 + drop)], [0, -wall, 0]],
                                 _label_shelf_data(fp_rot, label_height),
                                 [!slot, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
-                                slot, [fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop]);
+                                slot, [fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop, top]);
                         let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
                             polyhedron(clip[0], clip[1], convexity = 2);
                     }
@@ -109,7 +110,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 }
             }
             // Half cells are always on +X / +Y (as v1.3); half bins are rotated to fit (G-02).
-            base_cutout(footprint, groove = 2.25);
+            base_cutout(footprint, spacing = grid_spacing, groove = 2.25);
             if (magnets) magnet_holes(footprint);
         }
     if (anchor == BOT && spin == 0 && orient == UP && $children == 0) _body();
@@ -164,7 +165,7 @@ module scoop(footprint, e, r, $fn = 96) {
     c1 = _cavity_at(footprint, bin_floor + r);
     fr = (e == "back" || e == "front") ? c0 : [c0.y, c0.x];
     _nscoop(fr, r, _edge_angle(e), skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
-                                       z = [bin_floor - 0.01, bin_floor + r], slices = 0));
+                                       z = [bin_floor - 0.01, bin_floor + r], slices = 0), wall, bin_floor);
 }
 
 module dividers(footprint, zone_ratios, height_top) {
