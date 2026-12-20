@@ -3,6 +3,8 @@
 include <BOSL2/std.scad>
 include <dimensions.scad>
 include <divider_layout.scad>
+// Geometry from OpenSCAD built-ins (`use`, so BOSL2's wrappers don't apply there); see native.scad (T34).
+use <native.scad>
 
 // skin_slices: v1.3 used 10; the profiles only change size, so fewer slices give the same solid (verify).
 skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
@@ -60,13 +62,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect3 = rect([top * footprint.x - walls, top * footprint.y - walls], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - walls, top * footprint.y - taper - walls], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
-    attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
-        down(height / 2)
+    // T34: default calls (anchor BOT, spin 0, orient UP, no children) skip attachable(): attachable(BOT) then
+    // down(height / 2) is the identity, and attachable() costs about 10 nesting levels (see native.scad).
+    module _body()
         // Plain difference(): the cutouts (z < 2.5) never touch dividers (z >= bin_floor) or the label shelf,
         // so this equals v1.3's diff()/tag("remove") without BOSL2's multi-pass tag evaluation.
         difference() {
             union() {
-                vnf_polyhedron(shell);
+                polyhedron(shell[0], shell[1], convexity = 2);
                 if (stacking_lip) stacking_lip(footprint, lip_height, lip_clearance);
                 // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
                 for (e = scoops) {
@@ -77,25 +80,26 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 difference() {
                     dividers(footprint, zone_ratios, div_top);
-                    if (label) zrot(edge_angle)
-                        translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
-                    for (h = holders) _place_holder(h) translate([-dl_notch / 2, -0.01, h[3] - 2]) cube([dl_notch, wall + 0.02, 10]);
+                    if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
+                    _nnotches(holders, dl_notch);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
                 if (len(holders) > 0) intersection() {
-                    for (h = holders) _place_holder(h) divider_card_holder([h[4], card_depth, card_thickness], h[3]);
-                    vnf_polyhedron(skin([rect(_cavity_at(footprint, bin_floor), chamfer = 7), rect(_cavity_at(footprint, height), chamfer = 7)],
-                                        z = [bin_floor, height], slices = 0));
+                    _nholders(holders, card_depth, card_thickness);
+                    let(cav = skin([rect(_cavity_at(footprint, bin_floor), chamfer = 7), rect(_cavity_at(footprint, height), chamfer = 7)],
+                                   z = [bin_floor, height], slices = 0))
+                        polyhedron(cav[0], cav[1], convexity = 2);
                 }
                 if (label) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {
-                        zrot(edge_angle) {
-                            translate([0, top * fp_rot.y / 2, height]) down(1 + drop) fwd(wall) label_shelf(fp_rot, label_height, text_spin, !slot);
-                            if (slot) card_frame(fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop);
-                        }
-                        vnf_polyhedron(skin([rect1, rect2], z = [bin_floor, total_h], slices = 0));
+                        _nlabel(edge_angle, [[0, top * fp_rot.y / 2, height], [0, 0, -(1 + drop)], [0, -wall, 0]],
+                                _label_shelf_data(fp_rot, label_height),
+                                [!slot, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
+                                slot, [fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop]);
+                        let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
+                            polyhedron(clip[0], clip[1], convexity = 2);
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
                     let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
@@ -108,47 +112,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
             base_cutout(footprint, groove = 2.25);
             if (magnets) magnet_holes(footprint);
         }
+    if (anchor == BOT && spin == 0 && orient == UP && $children == 0) _body();
+    else attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
+        down(height / 2) _body();
         children();
     }
 }
 
-// Native geometry; the rounded tube solids are computed once (same prismoid() calls rect_tube() makes).
-module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove = 2.25, r = 5.5, $fn = 72) {
-    grid_n   = [floor(size.x) + 1, floor(size.y) + 1];
-    grid_ofs = -footprint_frac(size) * spacing / 2;
-    // Native rings: exactly the points BOSL2 prismoid(..., rounding) generates (checked with == in OpenSCAD),
-    // without its ~140 ms of script work per call.
-    outer = _rr_ring(unit, r, $fn);
-    inner = _rr_ring(unit - 2 * groove, max(0, r - groove), $fn);
-    arm = spacing - unit;
-    translate([grid_ofs.x, grid_ofs.y, 0])
-        for (i = [0 : grid_n.x - 1], j = [0 : grid_n.y - 1])
-            translate([(i - (grid_n.x - 1) / 2) * spacing, (j - (grid_n.y - 1) / 2) * spacing, 0]) {
-                difference() {
-                    linear_extrude(depth) polygon(outer);
-                    translate([0, 0, -0.01]) linear_extrude(depth + 0.02) polygon(inner);
-                }
-                for (d = [-5.5, 5.5]) {
-                    translate([unit / 2, d - groove / 2, 0]) cube([arm, groove, depth]);
-                    translate([d - groove / 2, unit / 2, 0]) cube([groove, arm, depth]);
-                }
-            }
-}
-
-// Rounded square outline (side s, corner radius r, $fn segments per circle), centered.
-function _rr_ring(s, r, fn) = let(n = fn / 4, c = s / 2 - r)
-    [for (k = [0:3]) let(cx = [-c, c, c, -c][k], cy = [-c, -c, c, c][k], a0 = 180 + 90 * k)
-        for (i = [0:n]) [cx + r * cos(a0 + 90 * i / n), cy + r * sin(a0 + 90 * i / n)]];
-
-module magnet_holes(footprint, spacing = grid_spacing) {
-    n    = [ceil(footprint.x), ceil(footprint.y)];
-    ofs  = footprint_frac(footprint) * spacing / 2;
-    hole = cyl(h = 2, d1 = 28, d2 = 26, anchor = BOT);
-    translate([ofs.x, ofs.y, 0])
-        for (i = [0 : n.x - 1], j = [0 : n.y - 1])
-            translate([(i - (n.x - 1) / 2) * spacing, (j - (n.y - 1) / 2) * spacing, 0])
-                polyhedron(hole[0], hole[1]);
-}
+module magnet_holes(footprint, spacing = grid_spacing) _nmagnet_holes(footprint, spacing, cyl(h = 2, d1 = 28, d2 = 26, anchor = BOT));
 
 // zone_ratios = [x_spec, y_spec] — ratio strings (e.g. "1,2") or numeric lists.
 // Dividers are placed and sized against the real cavity (the inner wall tapers outward from
@@ -171,20 +142,16 @@ module stacking_lip(footprint, h, c, ledge = 1.5) {
     fp = top * footprint;
     up_bot = fp - [1, 1] * (taper + wall);                   // upper bin's bottom outline
     up_at = function(z) up_bot + [1, 1] * wall * z / bin_floor;   // its width z mm up (rect0 -> rect1 widens by wall)
-    difference() {
-        union() {
-            let(in0 = taper * (1 - (height - bin_floor) / (height + h - bin_floor)))   // continues the plain-bin taper
-                vnf_polyhedron(skin([rect(fp - [1, 1] * in0, chamfer = 7), rect(fp, chamfer = 7)], z = [height, height + h], slices = 0));
-            vnf_polyhedron(skin([rect(fp - [1, 1] * (walls - 1), chamfer = 7), rect(fp - [1, 1] * (walls - 1), chamfer = 7)],
-                                z = [height - ledge - 1, height], slices = 0));
-        }
-        vnf_polyhedron(skin([rect(up_bot + [2, 2] * c, chamfer = 7), rect(up_at(h) + [2, 2] * c, chamfer = 7)],
-                            z = [height, height + h + 0.01], slices = 0));
-        // ledge: open below (45 deg) to the inner wall, opening fp - walls - 2*ledge at the top
-        vnf_polyhedron(skin([rect(fp - [1, 1] * (walls - 0.2), chamfer = 7), rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7),
-                             rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7)],
-                            z = [height - ledge - 1.01, height - 0.5, height + 0.01], slices = 0));
-    }
+    in0 = taper * (1 - (height - bin_floor) / (height + h - bin_floor));   // continues the plain-bin taper
+    _nlip(skin([rect(fp - [1, 1] * in0, chamfer = 7), rect(fp, chamfer = 7)], z = [height, height + h], slices = 0),
+          skin([rect(fp - [1, 1] * (walls - 1), chamfer = 7), rect(fp - [1, 1] * (walls - 1), chamfer = 7)],
+               z = [height - ledge - 1, height], slices = 0),
+          skin([rect(up_bot + [2, 2] * c, chamfer = 7), rect(up_at(h) + [2, 2] * c, chamfer = 7)],
+               z = [height, height + h + 0.01], slices = 0),
+          // ledge: open below (45 deg) to the inner wall, opening fp - walls - 2*ledge at the top
+          skin([rect(fp - [1, 1] * (walls - 0.2), chamfer = 7), rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7),
+                rect(fp - [1, 1] * (walls + 2 * ledge), chamfer = 7)],
+               z = [height - ledge - 1.01, height - 0.5, height + 0.01], slices = 0));
 }
 
 function _edge_angle(e) = e == "back" ? 0 : e == "left" ? 90 : e == "front" ? 180 : e == "right" ? 270
@@ -196,14 +163,8 @@ module scoop(footprint, e, r, $fn = 96) {
     c0 = _cavity_at(footprint, bin_floor);
     c1 = _cavity_at(footprint, bin_floor + r);
     fr = (e == "back" || e == "front") ? c0 : [c0.y, c0.x];
-    intersection() {
-        zrot(_edge_angle(e)) difference() {
-            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) cube([fr.x + 2 * wall, r + wall, r + 0.01]);
-            translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(r = r, h = fr.x + 4 * wall, center = true);
-        }
-        vnf_polyhedron(skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
-                            z = [bin_floor - 0.01, bin_floor + r], slices = 0));
-    }
+    _nscoop(fr, r, _edge_angle(e), skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
+                                       z = [bin_floor - 0.01, bin_floor + r], slices = 0));
 }
 
 module dividers(footprint, zone_ratios, height_top) {
@@ -214,44 +175,14 @@ module dividers(footprint, zone_ratios, height_top) {
     // chamfered corner then stops inside the wall instead of poking through the outer face.
     clip = skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
                 z = [bin_floor, z1], slices = 0);
-    intersection() {
-        union() {
-            for (x = _divider_centers(zone_ratios[0], c0.x))
-                translate([x, 0, bin_floor])
-                    prismoid(size1 = [wall, c0.y + wall], size2 = [wall, c1.y + wall], h = z1 - bin_floor, anchor = BOT);
-            for (y = _divider_centers(zone_ratios[1], c0.y))
-                translate([0, y, bin_floor])
-                    prismoid(size1 = [c0.x + wall, wall], size2 = [c1.x + wall, wall], h = z1 - bin_floor, anchor = BOT);
-        }
-        vnf_polyhedron(clip);
-    }
+    _ndividers([for (x = _divider_centers(zone_ratios[0], c0.x))
+                   [[x, 0, bin_floor], _prismoid_data([wall, c0.y + wall], [wall, c1.y + wall], z1 - bin_floor)]],
+               [for (y = _divider_centers(zone_ratios[1], c0.y))
+                   [[0, y, bin_floor], _prismoid_data([c0.x + wall, wall], [c1.x + wall, wall], z1 - bin_floor)]],
+               clip);
 }
 
-// ---- Divider label holders (G-12/G-13) ----
-// Canonical holder: divider face in the plane y = 0, holder sticking out toward -y (into the compartment),
-// centred on x = 0. The card drops in from the top into a pocket against the divider face; the front plate has
-// a window (lips 1.2 mm on the sides and bottom, open at the top); the underside is a 45 deg chamfer (no support).
-// The holder top is 2 mm under the divider top, the card top 0.3 mm under it; a notch in the divider exposes the
-// card's back for a pinch grip.
-module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0) {
-    pk = card.z + 0.3; T = pk + plate;
-    zp = div_top - card.y - 0.3; zt = div_top - 2; zb = zp - floor_t;
-    L = card.x + 0.6 + 2 * lip;
-    difference() {
-        union() {
-            translate([-L / 2, -T, zb]) cube([L, T + 0.01, zt - zb]);
-            hull() {
-                translate([-L / 2, -T, zb]) cube([L, T + 0.01, 0.01]);
-                translate([-L / 2, 0, zb - T]) cube([L, 0.02, 0.01]);       // edge on the divider face: exact 45 deg
-            }
-        }
-        translate([-card.x / 2 - 0.3, -pk, zp]) cube([card.x + 0.6, pk, zt - zp + 1]);
-        translate([-card.x / 2 + lip, -T - 1, zp + lip]) cube([card.x - 2 * lip, T + 1 - pk + 0.01, zt - zp]);
-    }
-}
-// h = [x, y, angle, div_top]: holder origin on the divider face, rotation from canonical.
-module _place_holder(h) translate([h[0], h[1], 0]) zrot(h[2]) children();
-
+// ---- Divider label holders (G-12/G-13); the solids are in native.scad ----
 function _parse_divider_labels(s) =
     [for (t = str_split(s, ";")) let(p = [for (q = str_split(t, ",")) str_strip(q, " ")])
         if (len(p) == 3) [parse_int(p[0]), parse_int(p[1]), p[2]]
@@ -319,26 +250,23 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
 
 // Printable label card (G-15): card_size plate with raised text kept `inset` from every edge (the holders'
 // lips are 1.2 mm + 0.3 mm clearance), so it fits the outer slot (G-11) and the divider holders (G-12).
-module label_card(txt, card = [30, 8, 0.5], size = 4, text_h = 0.6, inset = 1.5) {
-    cube([card.x, card.y, card.z], anchor = BOT);
-    if (len(txt) > 0) intersection() {
-        up(card.z) text3d(txt, h = text_h, size = size, atype = "ycenter", anchor = CENTER + BOT);
-        cube([card.x - 2 * inset, card.y - 2 * inset, 10], anchor = BOT);
-    }
-}
+module label_card(txt, card = [30, 8, 0.5], size = 4, text_h = 0.6, inset = 1.5)
+    _nlabel_card(txt, card, size, text_h, inset, _text3d_m(text_h, size));
 
-// Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
-// with 1.2 mm lips on the sides and back.
-module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2) {
-    difference() {
-        translate([-top * fp_rot.x / 2, y_front, z0]) cube([top * fp_rot.x, top * fp_rot.y / 2 - y_front, t]);
-        translate([-card.x / 2 - 0.3, y_front - 1, z0 - 0.01]) cube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
-        translate([-card.x / 2 + lip, y_front - 1, z0]) cube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
-    }
-}
+// Label shelf: BOSL2 prismoid(size1 = [top * footprint.x - walls - width, .1], size2 = [top * footprint.x, width],
+// shift = [0, -width / 2], h = width, chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK), as data for _nlabel().
+function _label_shelf_data(footprint, width) =
+    _prismoid_data([top * footprint.x - walls - width, .1], [top * footprint.x, width], width,
+                   shift = [0, -width / 2], chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK);
 
-module label_shelf(footprint, width, text_spin = 0, show_text = true) {
-    prismoid(size1 = [top * footprint.x - walls - width, .1], size2 = [top * footprint.x, width], shift = [0, -width / 2], h = width, chamfer1 = 0, chamfer2 = [7, 7, 0, 0], anchor = TOP + BACK)
-        if (show_text) position(TOP) zrot(text_spin) color("blue") text3d(label_text, h = 0.6, size = text_size * 0.72, atype = "ycenter", anchor = CENTER + BOT);
-}
+// What BOSL2's prismoid() module draws, as data: [VNF anchored BOT, the attachable() matrix for `anchor`, h,
+// TOP anchor point]. _nprismoid() / _nlabel() apply them in the module's order (multmatrix, then down(h / 2)).
+function _prismoid_data(size1, size2, h, shift = [undef, undef], chamfer1, chamfer2, anchor = BOT) =
+    let(d = prismoid(size1 = size1, size2 = size2, h = h, shift = shift, rounding = 0, chamfer = 0,
+                     chamfer1 = chamfer1, chamfer2 = chamfer2, anchor = BOT, _return_dim = true),
+        geom = attach_geom(size = d[1], size2 = d[2], shift = d[3]))
+    [d[0], _attach_transform(anchor, 0, UP, geom), d[1].z, _find_anchor(TOP, geom)[1]];
+
+// text3d(..., h, size, atype = "ycenter", anchor = CENTER + BOT): its anchor matrix.
+function _text3d_m(h, size) = _attach_transform([0, 0, -1], 0, UP, attach_geom(size = [size, size, h]));
 

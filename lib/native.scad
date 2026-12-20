@@ -1,0 +1,157 @@
+// Sortimo T-Boxx bin: geometry built from OpenSCAD built-ins only (T34).
+//
+// Why this file exists: OpenSCAD evaluates nested modules recursively, and a browser Web Worker has a small
+// stack (WebKit: about 58 levels of nested built-in modules). BOSL2 replaces translate(), rotate(), multmatrix(),
+// cube(), cylinder() and text() with wrapper modules (about 4 levels each), and attachable() costs about 10,
+// so the bin's deep branches (label shelf text, holders) overflowed in WebKit workers.
+//
+// sortimo_bin.scad takes this file in with `use`, not `include`: BOSL2 is not visible here, so the transforms
+// and primitives below are the built-ins. Everything that needs BOSL2 (rect, skin, prismoid VNFs, anchor
+// matrices) is computed there with BOSL2 functions and passed in as data. Each module applies the same
+// transforms, in the same order, as the BOSL2 module it replaces, so the geometry is unchanged.
+
+include <dimensions.scad>
+
+// BOSL2 cube(s): _cube(s, center = true) moved by its anchor (default ALLNEG: +s/2; BOT: +s.z/2).
+module _ncube(s) translate(s / 2) cube(s, center = true);
+module _ncube_bot(s) translate([0, 0, s.z / 2]) cube(s, center = true);
+
+// BOSL2 prismoid(): attachable(anchor) { down(h/2) vnf_polyhedron(vnf, convexity = 4) }.
+// p = [vnf (anchored BOT), anchor matrix, h, TOP anchor point] from _prismoid_data() in sortimo_bin.scad.
+module _nprismoid(p) multmatrix(p[1]) translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
+
+// BOSL2 text3d(txt, h, size, atype = "ycenter", anchor = CENTER + BOT); m = its anchor matrix.
+module _ntext(txt, h, size, m)
+    multmatrix(m) linear_extrude(height = h, center = true)
+        text(txt, size = size, font = undef, halign = "center", valign = "center",
+             spacing = 1.0, direction = "ltr", language = "en", script = "latin");
+
+module _nbox(angle, pos, s) rotate(angle) translate(pos) _ncube(s);
+
+// Native geometry; the rounded tube solids are computed once (same prismoid() calls rect_tube() makes).
+module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove = 2.25, r = 5.5, $fn = 72) {
+    grid_n   = [floor(size.x) + 1, floor(size.y) + 1];
+    grid_ofs = -footprint_frac(size) * spacing / 2;
+    // Native rings: exactly the points BOSL2 prismoid(..., rounding) generates (checked with == in OpenSCAD),
+    // without its ~140 ms of script work per call.
+    outer = _rr_ring(unit, r, $fn);
+    inner = _rr_ring(unit - 2 * groove, max(0, r - groove), $fn);
+    arm = spacing - unit;
+    translate([grid_ofs.x, grid_ofs.y, 0])
+        for (i = [0 : grid_n.x - 1], j = [0 : grid_n.y - 1])
+            translate([(i - (grid_n.x - 1) / 2) * spacing, (j - (grid_n.y - 1) / 2) * spacing, 0]) {
+                difference() {
+                    linear_extrude(depth) polygon(outer);
+                    translate([0, 0, -0.01]) linear_extrude(depth + 0.02) polygon(inner);
+                }
+                for (d = [-5.5, 5.5]) {
+                    translate([unit / 2, d - groove / 2, 0]) _ncube([arm, groove, depth]);
+                    translate([d - groove / 2, unit / 2, 0]) _ncube([groove, arm, depth]);
+                }
+            }
+}
+
+// Rounded square outline (side s, corner radius r, $fn segments per circle), centered.
+function _rr_ring(s, r, fn) = let(n = fn / 4, c = s / 2 - r)
+    [for (k = [0:3]) let(cx = [-c, c, c, -c][k], cy = [-c, -c, c, c][k], a0 = 180 + 90 * k)
+        for (i = [0:n]) [cx + r * cos(a0 + 90 * i / n), cy + r * sin(a0 + 90 * i / n)]];
+
+// hole: the magnet recess VNF (BOSL2 cyl(), computed in sortimo_bin.scad).
+module _nmagnet_holes(footprint, spacing, hole) {
+    n    = [ceil(footprint.x), ceil(footprint.y)];
+    ofs  = footprint_frac(footprint) * spacing / 2;
+    translate([ofs.x, ofs.y, 0])
+        for (i = [0 : n.x - 1], j = [0 : n.y - 1])
+            translate([(i - (n.x - 1) / 2) * spacing, (j - (n.y - 1) / 2) * spacing, 0])
+                polyhedron(hole[0], hole[1]);
+}
+
+// Stacking lip: (a + b) - c - d, all VNFs.
+module _nlip(a, b, c, d)
+    difference() {
+        union() {
+            polyhedron(a[0], a[1], convexity = 2);
+            polyhedron(b[0], b[1], convexity = 2);
+        }
+        polyhedron(c[0], c[1], convexity = 2);
+        polyhedron(d[0], d[1], convexity = 2);
+    }
+
+// Finger scoop along the edge turned by `angle`; fr = cavity size in that frame, clip = VNF. $fn comes from scoop().
+module _nscoop(fr, r, angle, clip)
+    intersection() {
+        rotate(angle) difference() {
+            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
+            translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
+        }
+        polyhedron(clip[0], clip[1], convexity = 2);
+    }
+
+// Dividers: px / py = [[position, prismoid data], ...] along X / Y, clipped by the VNF clip.
+module _ndividers(px, py, clip)
+    intersection() {
+        union() {
+            for (p = px) translate(p[0]) _nprismoid(p[1]);
+            for (p = py) translate(p[0]) _nprismoid(p[1]);
+        }
+        polyhedron(clip[0], clip[1], convexity = 2);
+    }
+
+// ---- Divider label holders (G-12/G-13) ----
+// Canonical holder: divider face in the plane y = 0, holder sticking out toward -y (into the compartment),
+// centred on x = 0. The card drops in from the top into a pocket against the divider face; the front plate has
+// a window (lips 1.2 mm on the sides and bottom, open at the top); the underside is a 45 deg chamfer (no support).
+// The holder top is 2 mm under the divider top, the card top 0.3 mm under it; a notch in the divider exposes the
+// card's back for a pinch grip.
+module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0) {
+    pk = card.z + 0.3; T = pk + plate;
+    zp = div_top - card.y - 0.3; zt = div_top - 2; zb = zp - floor_t;
+    L = card.x + 0.6 + 2 * lip;
+    difference() {
+        union() {
+            translate([-L / 2, -T, zb]) _ncube([L, T + 0.01, zt - zb]);
+            hull() {
+                translate([-L / 2, -T, zb]) _ncube([L, T + 0.01, 0.01]);
+                translate([-L / 2, 0, zb - T]) _ncube([L, 0.02, 0.01]);       // edge on the divider face: exact 45 deg
+            }
+        }
+        translate([-card.x / 2 - 0.3, -pk, zp]) _ncube([card.x + 0.6, pk, zt - zp + 1]);
+        translate([-card.x / 2 + lip, -T - 1, zp + lip]) _ncube([card.x - 2 * lip, T + 1 - pk + 0.01, zt - zp]);
+    }
+}
+// holders: [x, y, angle, div_top, card length, entry]: holder origin on the divider face, rotation from canonical.
+module _nholders(holders, cd, ct)
+    for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) divider_card_holder([h[4], cd, ct], h[3]);
+// The finger notch in the divider behind each holder (width w).
+module _nnotches(holders, w)
+    for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) translate([-w / 2, -0.01, h[3] - 2]) _ncube([w, wall + 0.02, 10]);
+
+// Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
+// with 1.2 mm lips on the sides and back.
+module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2) {
+    difference() {
+        translate([-top * fp_rot.x / 2, y_front, z0]) _ncube([top * fp_rot.x, top * fp_rot.y / 2 - y_front, t]);
+        translate([-card.x / 2 - 0.3, y_front - 1, z0 - 0.01]) _ncube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
+        translate([-card.x / 2 + lip, y_front - 1, z0]) _ncube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
+    }
+}
+
+// Label shelf (prismoid data p, anchored TOP + BACK) with its text on the top face, plus the card frame (slot).
+// moves: the three translations that place the shelf; tx = [show, text, size, text matrix, spin].
+module _nlabel(angle, moves, p, tx, slot, frame)
+    rotate(angle) {
+        translate(moves[0]) translate(moves[1]) translate(moves[2]) multmatrix(p[1]) {
+            translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
+            if (tx[0]) translate(p[3]) rotate(tx[4]) color("blue") _ntext(tx[1], 0.6, tx[2], tx[3]);
+        }
+        if (slot) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4]);
+    }
+
+// Printable label card (G-15); text matrix m from sortimo_bin.scad.
+module _nlabel_card(txt, card, size, text_h, inset, m) {
+    _ncube_bot([card.x, card.y, card.z]);
+    if (len(txt) > 0) intersection() {
+        translate([0, 0, card.z]) _ntext(txt, text_h, size, m);
+        _ncube_bot([card.x - 2 * inset, card.y - 2 * inset, 10]);
+    }
+}
