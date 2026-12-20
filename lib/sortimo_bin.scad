@@ -27,7 +27,12 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         difference() {
             union() {
                 vnf_polyhedron(shell);
-                dividers(footprint, zone_ratios, height * divider_height / 100);
+                // Dividers stop at the shelf's top face inside the shelf strip, so none rise through the label.
+                difference() {
+                    dividers(footprint, zone_ratios, height * divider_height / 100);
+                    if (label) zrot(edge_angle)
+                        translate([-top * fp_rot.x, shelf_y0 - label_height, height - 1]) cube([2 * top * fp_rot.x, top * fp_rot.y, 2]);
+                }
                 if (label) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
