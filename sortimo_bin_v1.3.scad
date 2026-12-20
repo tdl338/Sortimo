@@ -36,6 +36,13 @@ label_height = 10;   //[7:15]
 label_text = "";
 text_size = 8;     //[3:0.5:15]
 
+/* [Scoops] */
+scoop_front = false;
+scoop_back = false;
+scoop_left = false;
+scoop_right = false;
+scoop_radius = 15; // [5:1:30]
+
 /* [Magnets] */
 magnets = true;
 
@@ -46,4 +53,6 @@ zone_ratios = [zone_ratios_x, zone_ratios_y];
 
 include <lib/sortimo_bin.scad>
 
-sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing);
+sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magnets, label_text_facing = label_text_facing,
+            scoops = [for (e = [["front", scoop_front], ["back", scoop_back], ["left", scoop_left], ["right", scoop_right]]) if (e[1]) e[0]],
+            scoop_radius = scoop_radius);

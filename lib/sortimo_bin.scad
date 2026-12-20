@@ -10,7 +10,9 @@ skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
 // label_edge: "back" (v1.3), "front", "left", "right". magnets: false leaves the magnet recesses solid.
 // label_text_facing: the bin side the reader stands on. "auto" = opposite the label edge (as v1.3: a back label
 // reads from the front); the label's own edge turns the text 180 deg. Sides across the shelf are not allowed.
-module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, label_text_facing = "auto", anchor = BOT, spin = 0, orient = UP) {
+module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, label_text_facing = "auto",
+                   scoops = [], scoop_radius = 15,
+                   anchor = BOT, spin = 0, orient = UP) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
     side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
@@ -34,6 +36,12 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         difference() {
             union() {
                 vnf_polyhedron(shell);
+                // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
+                for (e = scoops) {
+                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge ? label_height + 1 : 0));
+                    if (r >= 3) scoop(footprint, e, r);
+                    else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
+                }
                 // With a label, dividers are capped at the shelf's top face (1 mm under the rim) everywhere, so
                 // none stand above the label; inside the shelf strip they also stop at that face.
                 difference() {
@@ -113,6 +121,25 @@ function _divider_centers(ratios_spec, cavity) =
     n < 2 ? [] :
     let(clear = cavity - (n - 1) * wall, total = _sum_list(w))
     [for (i = [1 : n - 1]) -cavity / 2 + clear * _prefix_sum(w, i) / total + (i - 0.5) * wall];
+
+function _edge_angle(e) = e == "back" ? 0 : e == "left" ? 90 : e == "front" ? 180 : e == "right" ? 270
+    : assert(false, str("edge must be back/front/left/right, got ", e));
+
+// Fillet along the inner wall of edge e (built at +Y, then turned), clipped like the dividers so it
+// stays inside the wall at the chamfered corners.
+module scoop(footprint, e, r, $fn = 96) {
+    c0 = _cavity_at(footprint, bin_floor);
+    c1 = _cavity_at(footprint, bin_floor + r);
+    fr = (e == "back" || e == "front") ? c0 : [c0.y, c0.x];
+    intersection() {
+        zrot(_edge_angle(e)) difference() {
+            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) cube([fr.x + 2 * wall, r + wall, r + 0.01]);
+            translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(r = r, h = fr.x + 4 * wall, center = true);
+        }
+        vnf_polyhedron(skin([rect(c0 + [wall, wall], chamfer = 7), rect(c1 + [wall, wall], chamfer = 7)],
+                            z = [bin_floor - 0.01, bin_floor + r], slices = 0));
+    }
+}
 
 module dividers(footprint, zone_ratios, height_top) {
     z1 = max(height_top, bin_floor + 1);      // v1.3 errored when divider top was below the floor
