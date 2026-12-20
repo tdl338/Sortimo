@@ -4,44 +4,62 @@ include <BOSL2/std.scad>
 include <dimensions.scad>
 include <divider_layout.scad>
 
+// skin_slices: v1.3 used 10; the profiles only change size, so fewer slices give the same solid (verify).
+skin_slices = is_undef(skin_slices) ? 10 : skin_slices;
+
 module sortimo_bin(footprint, zone_ratios, anchor = BOT, spin = 0, orient = UP) {
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
     rect3 = rect([top * footprint.x - walls, top * footprint.y - walls], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - walls, top * footprint.y - taper - walls], chamfer = 7);
+    shell = skin([rect0, rect1, rect2, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
     attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
-        union() {
-            diff() {
-                position(BOT) skin([rect0, rect1, rect2, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = 10) {
-                    tag("remove") position(BOT) base_cutout(footprint, groove = 2.25);
-                    dividers(footprint, zone_ratios, height * divider_height / 100);
-                    if (label) position(TOP + BACK) down(1) fwd(wall) label_shelf(footprint, label_height);
-                    magnet_holes(footprint);
-                }
+        down(height / 2)
+        // Plain difference(): the cutouts (z < 2.5) never touch dividers (z >= bin_floor) or the label shelf,
+        // so this equals v1.3's diff()/tag("remove") without BOSL2's multi-pass tag evaluation.
+        difference() {
+            union() {
+                vnf_polyhedron(shell);
+                dividers(footprint, zone_ratios, height * divider_height / 100);
+                if (label) translate([0, top * footprint.y / 2, height]) down(1) fwd(wall) label_shelf(footprint, label_height);
             }
+            base_cutout(footprint, groove = 2.25);
+            magnet_holes(footprint);
         }
         children();
     }
 }
 
-module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove = 2.25, r = 5.5, anchor = CENTER, spin = 0, orient = UP, $fn = 72) {
+// Native geometry; the rounded tube solids are computed once (same prismoid() calls rect_tube() makes).
+module base_cutout(size, unit = 24, spacing = grid_spacing, depth = 2.5, groove = 2.25, r = 5.5, $fn = 72) {
     grid_n   = [floor(size.x) + 1, floor(size.y) + 1];
     grid_ofs = -footprint_frac(size) * spacing / 2;
+    outer = prismoid(unit, unit, h = depth, rounding = r, anchor = BOT);
+    inner = prismoid(unit - 2 * groove, unit - 2 * groove, h = depth + 0.02, rounding = max(0, r - groove), anchor = BOT);
+    arm = spacing - unit;
     translate([grid_ofs.x, grid_ofs.y, 0])
-        grid_copies(n = grid_n, spacing = spacing)
-            rect_tube(size = unit, h = depth, wall = groove, rounding = r) {
-                position(RIGHT) ycopies(n = 2, spacing = 11) cuboid([spacing - unit, groove, depth], anchor = LEFT);
-                position(BACK)  xcopies(n = 2, spacing = 11) cuboid([groove, spacing - unit, depth], anchor = FWD);
+        for (i = [0 : grid_n.x - 1], j = [0 : grid_n.y - 1])
+            translate([(i - (grid_n.x - 1) / 2) * spacing, (j - (grid_n.y - 1) / 2) * spacing, 0]) {
+                difference() {
+                    polyhedron(outer[0], outer[1]);
+                    down(0.01) polyhedron(inner[0], inner[1]);
+                }
+                for (d = [-5.5, 5.5]) {
+                    translate([unit / 2, d - groove / 2, 0]) cube([arm, groove, depth]);
+                    translate([d - groove / 2, unit / 2, 0]) cube([groove, arm, depth]);
+                }
             }
 }
 
 module magnet_holes(footprint, spacing = grid_spacing) {
-    n   = [ceil(footprint.x), ceil(footprint.y)];
-    ofs = footprint_frac(footprint) * spacing / 2;
+    n    = [ceil(footprint.x), ceil(footprint.y)];
+    ofs  = footprint_frac(footprint) * spacing / 2;
+    hole = cyl(h = 2, d1 = 28, d2 = 26, anchor = BOT);
     translate([ofs.x, ofs.y, 0])
-        grid_copies(n = n, spacing = spacing)
-            tag("remove") position(BOT) cyl(h = 2, d1 = 28, d2 = 26, anchor = BOT);
+        for (i = [0 : n.x - 1], j = [0 : n.y - 1])
+            translate([(i - (n.x - 1) / 2) * spacing, (j - (n.y - 1) / 2) * spacing, 0])
+                polyhedron(hole[0], hole[1]);
 }
 
 // zone_ratios = [x_spec, y_spec] — ratio strings (e.g. "1,2") or numeric lists
