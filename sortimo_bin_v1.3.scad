@@ -19,6 +19,10 @@ bin_height = 0; // [0:"H63 - 63mm", 1:"H95 - 95mm", 2:"Custom"]
 // Used when bin_height is Custom
 custom_height = 45; // [15:0.5:150]
 
+/* [Walls] */
+// Outer wall thickness (mm). The outside and the base stay the same; a thicker wall makes the inside smaller.
+wall_thickness = 1.5; // [1:0.1:2.5]
+
 /* [Dividers] */
 // Relative zone sizes along X (comma or colon separated). Examples: 1 | 1,2 | 1:2 | 1,1,1
 zone_ratios_x = "1";
@@ -26,6 +30,8 @@ zone_ratios_x = "1";
 zone_ratios_y = "1";
 // (% of bin height)
 divider_height = 100;  //[5:5:100]
+// Divider thickness (mm)
+divider_thickness = 1.5; // [0.8:0.1:2.5]
 
 /* [Labels] */
 label = true;
@@ -85,4 +91,4 @@ else sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magn
             scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height,
             label_style = label_style, card_lengths = card_lengths,
             card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels,
-            vslot_bottom_lip = vslot_bottom_lip);
+            vslot_bottom_lip = vslot_bottom_lip, wall_thickness = wall_thickness, divider_thickness = divider_thickness);

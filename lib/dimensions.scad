@@ -23,9 +23,10 @@ function sortimo_min_height(label, label_height, drop = 0) = max(15, label ? bin
 
 function footprint_frac(fp) = [fp.x - floor(fp.x + 0.001), fp.y - floor(fp.y + 0.001)];
 
-function bin_floor_plan(fp) = [
-    top * fp.x - taper - walls,
-    top * fp.y - taper - walls
+// wt: wall thickness (T137; default wall = v1.3's 1.5)
+function bin_floor_plan(fp, wt = wall) = [
+    top * fp.x - taper - 2 * wt,
+    top * fp.y - taper - 2 * wt
 ];
 
 function bin_rim_plan(fp) = [
