@@ -92,9 +92,11 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
             union() {
                 if (!(stacking_lip && vslot)) polyhedron(shell[0], shell[1], convexity = 2);
                 if (stacking_lip && !vslot) stacking_lip(footprint, lip_height, lip_clearance);
-                // vslot + lip: shell and lip are unioned on their own first (in one flat union with the card holder,
-                // manifold re-triangulated the shell/lip seam and cut a 0.24 mm notch into the outer top edge at some
-                // heights). The lip gets a drop channel for the card through its ledge, back face = the wall plane.
+                // vslot + lip: shell and lip are unioned on their own first. In one flat union with the card holder
+                // the exported mesh is the same solid, but OpenSCAD's own STL import (used by the checks) lost
+                // material along the shell/lip seam at some heights; this grouping re-imports cleanly. The lip gets a
+                // drop channel for the card through its ledge (back face = the wall plane): over the card's span the
+                // ledge is open, and the upper bin rests on the rest of the ledge.
                 if (stacking_lip && vslot) union() {
                     polyhedron(shell[0], shell[1], convexity = 2);
                     difference() {
