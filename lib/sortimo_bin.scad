@@ -160,7 +160,13 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                                 _label_shelf_data(fp_rot, label_height),
                                 [!slot, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
                                 slot, [fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop, top]);
-                        let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
+                        // With a lip, the clip is the cavity grown by wall / 2 per side, as for the dividers and scoops:
+                        // the shelf's ends stop inside the wall, so no shelf face lies on the outer face. Clipped at the
+                        // outer face, the union left zero-volume fins or flaps there at some sizes (T152).
+                        let(clip = stacking_lip ? skin([rect(_cavity_at(footprint, bin_floor) + [wall, wall], chamfer = 7),
+                                                        rect(_cavity_at(footprint, height) + [wall, wall], chamfer = 7)],
+                                                       z = [bin_floor, height], slices = 0)
+                                                : skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
                             polyhedron(clip[0], clip[1], convexity = 2);
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
@@ -205,7 +211,12 @@ module stacking_lip(footprint, h, c, ledge = 1.5) {
     up_bot = fp - [1, 1] * (taper + wall);                   // upper bin's bottom outline
     up_at = function(z) up_bot + [1, 1] * wall * z / bin_floor;   // its width z mm up (rect0 -> rect1 widens by wall)
     in0 = taper * (1 - (height - bin_floor) / (height + h - bin_floor));   // continues the plain-bin taper
-    _nlip(skin([rect(fp - [1, 1] * in0, chamfer = 7), rect(fp, chamfer = 7)], z = [height, height + h], slices = 0),
+    // The outer piece (rect(fp - in0) at the rim -> rect(fp) at the top) starts 1.75 mm below the rim, 0.5 mm inside
+    // the outer wall, so it runs through the rim's plane (T152). Standing on the shell's top face, it left the two
+    // touching faces unfused: edges on 4 triangles at the outline, or a loose zero-volume sheet.
+    tuck = fp - [1, 1] * (in0 + taper * 1.75 / (height + h - bin_floor) + 2 * 0.5);
+    _nlip(skin([rect(tuck, chamfer = 7), rect(fp - [1, 1] * in0, chamfer = 7), rect(fp, chamfer = 7)],
+               z = [height - 1.75, height, height + h], slices = 0),
           skin([rect(fp - [1, 1] * (walls - 1), chamfer = 7), rect(fp - [1, 1] * (walls - 1), chamfer = 7)],
                z = [height - ledge - 1, height], slices = 0),
           skin([rect(up_bot + [2, 2] * c, chamfer = 7), rect(up_at(h) + [2, 2] * c, chamfer = 7)],
