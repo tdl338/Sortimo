@@ -126,8 +126,12 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     _nbox(edge_angle, [-card.x / 2 - 0.31, shelf_y0 - label_height - 1.01, height - 1 - drop - 0.01], [card.x + 0.62, card.y + 1.32, drop + 1.02]);
                 }
                 else _scoops();
+                // Part colors for the planner's OFF preview (T161): dividers and divider label holders red; label
+                // shelf, slot frame and vslot holder green; label text blue (native.scad). Shell, base, lip and
+                // scoops have none. color() wraps each finished part: in the OFF export the outer color() wins,
+                // and the faces an uncolored cutter makes would otherwise get a color of their own.
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
-                difference() {
+                color([1, 0, 0]) difference() {
                     dividers(footprint, zone_ratios, div_top);
                     if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
                     _nnotches(holders, dl_notch, wall);
@@ -135,14 +139,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     if (vslot) _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2, -vT, vzp - 1], [vcard.x + 3, vT + 1, card_depth + 10]);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
-                if (len(holders) > 0) intersection() {
+                if (len(holders) > 0) color([1, 0, 0]) intersection() {
                     _nholders(holders, card_depth, card_thickness);
                     let(cav = skin([rect(_cavity_at(footprint, bin_floor), chamfer = 7), rect(_cavity_at(footprint, height), chamfer = 7)],
                                    z = [bin_floor, height], slices = 0))
                         polyhedron(cav[0], cav[1], convexity = 2);
                 }
                 if (vslot) {
-                    intersection() {
+                    color([0, 1, 0]) intersection() {
                         _nvslot(edge_angle, vm, vcard, vR, vslot_bottom_lip);
                         let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
                             polyhedron(clip[0], clip[1], convexity = 2);

@@ -195,10 +195,10 @@ module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2, rim = top) {
 module _nlabel(angle, moves, p, tx, slot, frame)
     rotate(angle) {
         translate(moves[0]) translate(moves[1]) translate(moves[2]) multmatrix(p[1]) {
-            translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
+            color([0, 1, 0]) translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
             if (tx[0]) translate(p[3]) rotate(tx[4]) color("blue") _ntext(tx[1], 0.6, tx[2], tx[3]);
         }
-        if (slot) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4], rim = frame[5]);
+        if (slot) color([0, 1, 0]) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4], rim = frame[5]);
     }
 
 // Printable label card (G-15); text matrix m from sortimo_bin.scad.
