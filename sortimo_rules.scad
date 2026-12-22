@@ -2,7 +2,10 @@
     Sortimo bin rules entry (T216): the decisions of sortimo_bin_v1.3.scad without building anything, and without
     BOSL2, so a planner can ask the generator itself quickly (no BOSL2 to parse). Echoes
     PLAN = [[name, value], ...] from sortimo_bin_plan (lib/rules.scad, the same function the bin is built from) and
-    the WARNING and info lines the bin would echo. Use -o x.echo. Same parameters and defaults as
+    the WARNING and info lines the bin would echo. Use -o x.echo.
+    T218: every run also echoes LIMITS = sortimo_limits() first (the form limits; the same values the checks use), and
+    with -D fit_table=true FIT = [[edge length, fits, card length], ...]: for each footprint along the label edge
+    (0.5 to 8), whether the label style's card fits that edge, asked of sortimo_bin_plan itself with these settings. Same parameters and defaults as
     sortimo_bin_v1.3.scad: keep the two in step (the T216 proof compares their PLANs).
     Released under the BSD 2-Clause License
 */
@@ -80,6 +83,7 @@ magnets = true;
 
 /* [Hidden] */
 probe_faces = false; // also echo PROBE: every face that is not an entry, as if it were added (the label picker)
+fit_table = false;   // also echo FIT: card fit per footprint along the label edge (a planner's new-bin defaults)
 vslot_bottom_lip = 1.2;   // vslot window: 1.2 = frame (side and bottom lips), 0 = rails (side rails only)
 footprint = [footprint_x, footprint_y];
 total_height = sortimo_total_height(bin_height, custom_height, label, label_style, label_height, card_depth, card_thickness,
@@ -88,6 +92,7 @@ total_height = sortimo_total_height(bin_height, custom_height, label, label_styl
 height = stacking_lip ? total_height - lip_height : total_height;
 if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
 zone_ratios = [zone_ratios_x, zone_ratios_y];
+_limits = echo(LIMITS = sortimo_limits()) 0;   // before the plan, so a refused bin still gives the limits
 
 P = sortimo_bin_plan(footprint, zone_ratios, label_edge = label_edge,
             scoops = sortimo_scoops(scoop_front, scoop_back, scoop_left, scoop_right),
@@ -99,3 +104,14 @@ P = sortimo_bin_plan(footprint, zone_ratios, label_edge = label_edge,
 for (m = _pv(P, "messages")) echo(m);
 echo(PLAN = sortimo_plan_echo(P));
 if (probe_faces) echo(PROBE = _pv(P, "probes"));
+_text_spin = sortimo_text_spin(label_edge, label_text_facing);   // the bin's text facing check (lib/sortimo_bin.scad)
+// The edge length is the only footprint the card fit reads (the shelf and the vslot run along the label edge).
+if (fit_table) echo(FIT = [for (l = [0.5 : 0.5 : 8])
+    let(along = label_edge == "back" || label_edge == "front",
+        Q = sortimo_bin_plan(along ? [l, footprint.y] : [footprint.x, l], ["1", "1"], label_edge = label_edge,
+                stacking_lip = stacking_lip, lip_height = lip_height, label_style = label_style, card_lengths = card_lengths,
+                card_depth = card_depth, card_thickness = card_thickness, wall_thickness = wall_thickness,
+                divider_thickness = divider_thickness, cullenect_width = cullenect_width),
+        want = _pv(Q, "want_slot") || _pv(Q, "want_vslot") || _pv(Q, "want_cul"))
+    [l, !want || _pv(Q, "slot") || _pv(Q, "vslot") || _pv(Q, "cul"),
+     _pv(Q, "slot") ? _pv(Q, "card")[0] : _pv(Q, "vslot") ? _pv(Q, "vcard")[0] : _pv(Q, "cul") ? _pv(Q, "cul_w") : 0]]);

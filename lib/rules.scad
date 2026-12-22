@@ -5,6 +5,30 @@ include <dimensions.scad>
 include <strings.scad>
 include <divider_layout.scad>
 
+// T218: the limits a planner checks its form fields against, read once per generator (sortimo_limits(), echoed as
+// LIMITS by sortimo_rules.scad). The checks below read the same values, so the two cannot drift.
+sortimo_wall_range = [1, 2.5];          // wall_thickness, mm
+sortimo_divider_range = [0.8, 2.5];     // divider_thickness, mm
+sortimo_card_depth_margin = 1.3;        // a slot card d mm deep needs label_height >= d + this (pocket 0.3 + 1 mm)
+sortimo_edges = ["back", "front", "left", "right"];
+sortimo_opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
+sortimo_divider_label_styles = ["card", "cullenect"];
+function _opposite(e) = sortimo_opposite[search([e], sortimo_opposite)[0]][1];
+// label_text_facing: auto (= the opposite side), the opposite side (0: text reads from there) or the label edge (180)
+function sortimo_text_spin(label_edge, facing) =
+    facing == "auto" || facing == _opposite(label_edge) ? 0
+  : facing == label_edge ? 180
+  : assert(false, str("label_text_facing must be auto, ", label_edge, " or ", _opposite(label_edge),
+                      " for a ", label_edge, " label, got ", facing));
+function sortimo_limits() =
+    [["wall_thickness", sortimo_wall_range],
+     ["divider_thickness", sortimo_divider_range],
+     ["card_depth_margin", sortimo_card_depth_margin],
+     ["label_edges", sortimo_edges],
+     // per label edge, the label_text_facing values it takes
+     ["text_facing", [for (e = sortimo_edges) [e, ["auto", _opposite(e), e]]]],
+     ["divider_label_styles", sortimo_divider_label_styles]];
+
 // zone_ratios = [x_spec, y_spec] — ratio strings (e.g. "1,2") or numeric lists.
 // Dividers are placed and sized against the real cavity (the inner wall tapers outward from
 // bin_floor to the rim), so zones have the requested clear widths at the floor and each divider
@@ -169,8 +193,10 @@ function sortimo_bin_plan(footprint, zone_ratios, label_edge = "back", scoops = 
     let(
         wt = wall_thickness,
         dt = divider_thickness,
-        _a1 = assert(wt >= 1 && wt <= 2.5, str("wall_thickness must be 1 to 2.5 mm, got ", wt)) 0,
-        _a2 = assert(dt >= 0.8 && dt <= 2.5, str("divider_thickness must be 0.8 to 2.5 mm, got ", dt)) 0,
+        _a1 = assert(wt >= sortimo_wall_range[0] && wt <= sortimo_wall_range[1],
+                     str("wall_thickness must be ", sortimo_wall_range[0], " to ", sortimo_wall_range[1], " mm, got ", wt)) 0,
+        _a2 = assert(dt >= sortimo_divider_range[0] && dt <= sortimo_divider_range[1],
+                     str("divider_thickness must be ", sortimo_divider_range[0], " to ", sortimo_divider_range[1], " mm, got ", dt)) 0,
         edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge)),
         side = (label_edge == "back" || label_edge == "front") ? 1 : 0,   // axis the shelf is at the end of
@@ -207,7 +233,7 @@ function sortimo_bin_plan(footprint, zone_ratios, label_edge = "back", scoops = 
         slot = want_slot && len(fit_len) > 0,
         card = slot ? [fit_len[0], card_depth, card_thickness] : [0, 0, 0],
         drop = slot ? card.z + 0.3 + 0.8 : 0,   // pocket (card + 0.3) + 0.8 mm top frame
-        _a3 = assert(!slot || card.y + 0.3 + 1 <= lh, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3)) 0,
+        _a3 = assert(!slot || card.y + sortimo_card_depth_margin <= lh, str("card depth ", card.y, " mm needs label_height >= ", card.y + sortimo_card_depth_margin)) 0,
         // label_style "vslot" (T123): the card stands upright against the inside of the label wall, in the divider-label
         // holder (pocket card + 0.3, 0.8 mm plate with a window, open at the top, 45 deg underside; native.scad), tilted
         // so it lies on the wall (the inner face leans outward going up). Card top 0.3 mm and frame top 2 mm under
@@ -234,7 +260,8 @@ function sortimo_bin_plan(footprint, zone_ratios, label_edge = "back", scoops = 
         // divider_label_style "cullenect" (T127): a Cullenect vertical socket on a pad instead of the card holder, for the
         // longest standard label (42n - 6) that fits, or cullenect_width; no finger notch.
         dcul = divider_label_style == "cullenect",
-        _a4 = assert(dcul || divider_label_style == "card", str("divider_label_style must be card or cullenect, got ", divider_label_style)) 0,
+        _a4 = assert(len([for (x = sortimo_divider_label_styles) if (x == divider_label_style) x]) > 0,
+                     str("divider_label_style must be card or cullenect, got ", divider_label_style)) 0,
         kept = is_string(divider_labels) ? _parse_divider_labels(divider_labels) : divider_labels,
         hl_lens = dcul ? (cullenect_width > 0 ? [cullenect_width] : [for (n = [9 : -1 : 1]) 42 * n - 6]) : lens,
         hcall = function(es) _divider_holders_all(footprint, zone_ratios, es,

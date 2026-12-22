@@ -97,11 +97,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     for (m = msg_channels) echo(m);
     for (m = msg_cards) echo(m);
     if (dl_debug) for (h = holders) echo(str("DLH ", h));
-    opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
-    text_spin = label_text_facing == "auto" || label_text_facing == opposite[search([label_edge], opposite)[0]][1] ? 0
-              : label_text_facing == label_edge ? 180
-              : assert(false, str("label_text_facing must be auto, ", label_edge, " or ", opposite[search([label_edge], opposite)[0]][1],
-                                  " for a ", label_edge, " label, got ", label_text_facing));
+    text_spin = sortimo_text_spin(label_edge, label_text_facing);   // T218: lib/rules.scad (LIMITS reads the same rule)
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
