@@ -91,11 +91,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect3 = rect([top * footprint.x - 2 * wt, top * footprint.y - 2 * wt], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - 2 * wt, top * footprint.y - taper - 2 * wt], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
-    module _scoops() for (e = scoops) {
-        r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
-                ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0));
-        if (r >= 3) scoop(footprint, e, r, wt = wt);
-        else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
+    scoop_rs = [for (e = scoops) min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
+                ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0))];
+    // Scoops of one radius are built together, each corner's chamfer piece once (T166).
+    module _scoops() {
+        for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] < 3)
+            echo(str("WARNING: no room for a scoop on the ", scoops[i], " wall (radius ", scoop_rs[i], " mm)"));
+        rs = [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] >= 3 && len([for (j = [0 : 1 : i - 1]) if (scoop_rs[j] == scoop_rs[i]) j]) == 0) scoop_rs[i]];
+        for (r = rs) scoop_group(footprint, [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] == r) scoops[i]], r, wt = wt);
     }
     // T34: default calls (anchor BOT, spin 0, orient UP, no children) skip attachable(): attachable(BOT) then
     // down(height / 2) is the identity, and attachable() costs about 10 nesting levels (see native.scad).
@@ -268,6 +271,19 @@ function _scoop_box_dist(c0, w, bx, by) = let(p = _scoop_path(c0, w)) min([for (
 
 // Fillet along the inner wall of edge e (built at +Y, then turned), clipped like the dividers so it
 // stays inside the wall at the chamfered corners.
+// Scoops of radius r on the edges es, one clip, each corner's chamfer piece once (T166). A corner gets a piece when
+// one of its two walls is in es: back/front at y = +/-, left/right at x = -/+.
+module scoop_group(footprint, es, r, $fn = 96, wt = wall) {
+    c0 = _cavity_at(footprint, bin_floor, wt);
+    c1 = _cavity_at(footprint, bin_floor + r, wt);
+    has = function(e) len([for (x = es) if (x == e) x]) > 0;
+    corners = [for (sx = [1, -1], sy = [1, -1])
+        if (has(sy > 0 ? "back" : "front") || has(sx > 0 ? "right" : "left")) [sx, sy]];
+    _nscoop_group(c0, [for (e = es) (e == "back" || e == "front") ? c0 : [c0.y, c0.x]], [for (e = es) _edge_angle(e)], r,
+                  skin([rect(c0 + [wt, wt], chamfer = 7), rect(c1 + [wt, wt], chamfer = 7)],
+                       z = [bin_floor - 0.01, bin_floor + r], slices = 0), wt, bin_floor, corners);
+}
+
 module scoop(footprint, e, r, $fn = 96, wt = wall) {
     c0 = _cavity_at(footprint, bin_floor, wt);
     c1 = _cavity_at(footprint, bin_floor + r, wt);

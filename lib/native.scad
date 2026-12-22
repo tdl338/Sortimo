@@ -94,6 +94,37 @@ module _nlip(a, b, c, d)
 // depends on the order of the corner pieces: with the chamfer piece first, that face kept a zero-volume sheet at some
 // radii (T152: r = 9 with the radius-64 profile); round end and side-wall piece first, then the chamfer piece, left
 // none in the radius sweeps. OpenSCAD unions the children in the order written, so keep this order.
+// Finger scoops of one radius r on the edges at angles[i] (frames frs[i]), cut by one clip, with each corner's chamfer
+// piece built once in bin coordinates (T166). corners = [[sx, sy], ...]: the corners (signs of x and y) that get a
+// piece. Built per scoop, two neighbouring scoops each made the shared corner's piece from their own turn, and the
+// copies differed in the last bits (thin flaps); one piece made by one scoop ended a float64 ulp away from where the
+// other scoop's round end starts (needles: zero-area triangles at the scoop top, T158). Here the piece runs from J on
+// the side wall (x = X) to V on the edge wall (y = Y) through a shear whose extrusion column is exactly V - J.
+module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7)
+    intersection() {
+        union() {
+            for (i = [0 : 1 : len(angles) - 1]) _nscoop_body(frs[i], r, angles[i], wall, bin_floor, ch);
+            for (k = corners) multmatrix([[k.x, 0, 0, 0], [0, k.y, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+                translate([c0.x / 2, c0.y / 2 - ch, bin_floor + r])
+                    multmatrix([[cos(225), 0, -ch, 0], [sin(225), 0, ch, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
+                        scale([r / 64, r / 64, 1]) linear_extrude(1) _nfill2d(r, 2 * wall);
+        }
+        polyhedron(clip[0], clip[1], convexity = 2);
+    }
+
+// One scoop without its chamfer pieces (block - cylinder, round ends, side-wall lean zones), turned to its edge.
+module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7)
+    rotate(angle) {
+        difference() {
+            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
+            translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
+        }
+        for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, bin_floor + r]) {
+            rotate(270) scale(r / 64) rotate_extrude(angle = -48.75) _nfill2d(r, 0);
+            rotate(270) mirror([0, 1, 0]) rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(2 * wall) _nfill2d(r, 2 * wall);
+        }
+    }
+
 module _nscoop(fr, r, angle, clip, wall, bin_floor, ch = 7)
     intersection() {
         rotate(angle) union() {
