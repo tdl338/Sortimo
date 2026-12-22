@@ -56,14 +56,16 @@ function _parse_divider_labels(s) =
         if (len(p) == 3) [_r_int(p[0]), _r_int(p[1]), p[2]]
         else if (len(_r_strip(t, " ")) > 0) [undef, undef, t]];
 
-// Validated holders [x, y, angle, div_top, card length, entry]: each gets the longest card in `lens` (sorted
+// Validated holders [x, y, angle, top, card length, entry]: each gets the longest card in `lens` (sorted
 // longest first) that fits its clear span and clears the finger scoops; WARNING and skip when none fits.
 // _divider_holders_all (T216): every entry as [why, holder or undef, entry], why "" = placed; _divider_holders
 // echoes the WARNINGs (unless quiet) and returns the placed holders.
 // cul (T127): Cullenect sockets instead of card holders; lens are then label widths, and the body is the socket pad
 // (1.6 mm off the divider, top 2 mm under the divider top, socket floor 14 mm under that, 1 mm floor, 45 deg underside).
+// wall_top (T230): the reference top of a holder on an outer wall, which hangs from the wall and not from the divider
+// height; undef = div_top.
 function _divider_holders_all(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on = false,
-                          wt = wall, dt = wall, cul = false, tops = undef, vslot = false) =
+                          wt = wall, dt = wall, cul = false, tops = undef, vslot = false, wall_top = undef) =
     let(c0 = _cavity_at(footprint, bin_floor, wt),
         dx = _divider_centers(zr[0], c0.x, dt), dy = _divider_centers(zr[1], c0.y, dt),
         nx = len(dx) + 1, ny = len(dy) + 1,
@@ -87,8 +89,10 @@ function _divider_holders_all(footprint, zr, entries, lens, cd, ct, div_top, lab
         outer = ok_idx && is_undef(div0) && (f == "left" ? i == 0 : f == "right" ? i == nx - 1 : f == "front" ? j == 0 : f == "back" ? j == ny - 1 : false),
         div = outer ? (f == "right" ? c0.x / 2 : f == "left" ? -c0.x / 2 : f == "back" ? c0.y / 2 : -c0.y / 2) : div0,
         v = !is_undef(div),
+        // T230: a holder on an outer wall hangs from the wall top (wall_top), whatever the divider height.
         // T179: a holder on a lowered divider (tops, as for dividers()) hangs from that divider's top
-        dtop = is_undef(tops) || !v || outer ? div_top
+        dtop = outer && !is_undef(wall_top) ? wall_top
+             : is_undef(tops) || !v || outer ? div_top
              : let(a = xd ? 0 : 1, k = f == "right" ? i : f == "left" ? i - 1 : f == "back" ? j : j - 1)
                a == tops[0] && tops[1][k] < div_top ? tops[1][k] : div_top,
         zbot = cul ? dtop - 2 - 14 - 1.0 - T : dtop - cd - 0.3 - 1.0 - T,
@@ -105,9 +109,9 @@ function _divider_holders_all(footprint, zr, entries, lens, cd, ct, div_top, lab
         yv = cul ? T + 0.2 : 0.15 + ct + 0.2,
         has = function(q) len([for (k = entries) if (k == q) 1]) > 0,
         pf = xd && has([i, j, "front"]) ? _divider_holders(footprint, zr, [[i, j, "front"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops, vslot) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops, vslot, wall_top) : [],
         pb = xd && has([i, j, "back"]) ? _divider_holders(footprint, zr, [[i, j, "back"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops, vslot) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops, vslot, wall_top) : [],
         lo = lo1 + (len(pf) > 0 ? yv : 0), hi = hi1 - (len(pb) > 0 ? yv : 0),
         partner = len(pf) > 0 ? " front" : len(pb) > 0 ? " back" : "",
         // T189: centered on the compartment (its span at the floor, as the planner draws it) and moved only as far as
@@ -130,21 +134,23 @@ function _divider_holders_all(footprint, zr, entries, lens, cd, ct, div_top, lab
             : !v ? str("compartment [", i, ", ", j, "] has no divider on its ", f, " side")
             : outer && f == label_edge ? (vslot ? str("the ", f, " wall holds the label card")
                                                 : str("the ", f, " wall has the label shelf (no room for a holder under it)"))
+            : outer && zbot < bin_floor + 1 ? str("bin too low for a ", cul ? "Cullenect socket" : str(cd, " mm card"), " on the ", f, " wall (needs a ",
+                                          bin_floor + 1 + (cul ? 2 + 14 : cd + 0.3) + 1 + T + height - dtop, " mm bin body)")
             : zbot < bin_floor + 1 ? (cul ? str("divider too low for a Cullenect socket (needs a ", bin_floor + 1 + 2 + 14 + 1 + T, " mm divider top)")
                                           : str("divider too low for a ", cd, " mm card (needs a ", bin_floor + 1 + cd + 0.3 + 1 + T, " mm divider top)"))
             : len(span_ok) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side has ", round((hi - lo) * 10) / 10,
                                    " mm clear", partner == "" ? "" : str(" (", yv, " mm left for the", partner, " holder in the same corner)"),
                                    "; the shortest ", cul ? "label" : "card", " (", min(lens), " mm) needs ", min(lens) + 3, " mm", cul ? "; needs a wider compartment" : "")
             : len(fits) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side: a finger scoop rises above the holder's bottom (z ",
-                                   round(zbot * 10) / 10, "); raise the dividers or drop the scoop")
+                                   round(zbot * 10) / 10, "); ", outer ? "use a taller bin" : "raise the dividers", " or drop the scoop")
             : "",
         mid = why == "" ? at(fits[0] + 3) : 0)
         [why, why == "" ? concat(xd ? [div, mid, ang, dtop, fits[0], e] : [mid, div, ang, dtop, fits[0], e], outer ? [true] : []) : undef, e]
     ];
 function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on = false, quiet = false,
-                          wt = wall, dt = wall, cul = false, tops = undef, vslot = false) =
+                          wt = wall, dt = wall, cul = false, tops = undef, vslot = false, wall_top = undef) =
     [for (r = _divider_holders_all(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on,
-                                   wt, dt, cul, tops, vslot))
+                                   wt, dt, cul, tops, vslot, wall_top))
         let(w = r[0] == "" || quiet ? 0 : echo(str("WARNING: divider label ", r[2], " skipped: ", r[0])) 0) if (r[0] == "") r[1]];
 
 // T184: the drop channel through the lip ledge over an outer-wall holder: the card + 0.6, a Cullenect label + 0.3
@@ -234,7 +240,8 @@ function sortimo_bin_plan(footprint, zone_ratios, label_edge = "back", scoops = 
         hcall = function(es) _divider_holders_all(footprint, zone_ratios, es,
                                hl_lens,
                                card_depth, card_thickness, div_top, label ? label_edge : "", lh,
-                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt, cul = dcul, tops = [side, div_tops], vslot = vslot),
+                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt, cul = dcul, tops = [side, div_tops], vslot = vslot,
+                               wall_top = label ? height - 1 : height),   // T230: the top of a 100% divider
         hall = hcall(kept),
         holders = [for (r = hall) if (r[0] == "") r[1]],
         // T184: holders on a divider (6 fields) and on an outer wall's inner face (7th field true)
