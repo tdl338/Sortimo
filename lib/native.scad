@@ -82,14 +82,40 @@ module _nlip(a, b, c, d)
     }
 
 // Finger scoop along the edge turned by `angle`; fr = cavity size in that frame, clip = VNF. $fn comes from scoop().
-module _nscoop(fr, r, angle, clip, wall, bin_floor)
+// The fillet follows the floor outline: the flat wall (the block, as before T135), then at each end the corner
+// chamfer (ch) from V, where the flat wall ends, to J, where the side wall starts, and a round end on the side wall:
+// the fillet profile turned 45 degrees about J (radius r on the floor). The inner wall leans outward going up,
+// so the chamfer piece and a piece through the side wall also fill the lean zone outside the floor outline.
+// The corner pieces are cut from one 2D profile. The round end sweeps one $fn step (3.75 degrees) past the chamfer's
+// normal, into the chamfer piece, which holds that part anyway. Ending exactly on the chamfer piece's end face left
+// loose zero-volume sheets in the union: the two meshes don't match on that face (rotate(225) puts its points 1 ulp
+// off in z; with an exact matrix one point still differs); with the overlap there is no shared face to match.
+// The side-wall seam (all 90-degree turns) leaves no sheets.
+module _nscoop(fr, r, angle, clip, wall, bin_floor, ch = 7)
     intersection() {
-        rotate(angle) difference() {
-            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
-            translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
+        rotate(angle) union() {
+            difference() {
+                translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
+                translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
+            }
+            for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, 0]) {
+                // chamfer, J to V: inward normal at 225 degrees, lean zone on the outside
+                rotate(225) rotate([90, 0, 0]) linear_extrude(ch * sqrt(2)) _nfill2d(r, bin_floor, 2 * wall);
+                // round end about J, from the side wall (270 degrees) to the chamfer's normal (225) plus one step
+                rotate(270) rotate_extrude(angle = -48.75) _nfill2d(r, bin_floor, 0);
+                // the side wall's lean zone: the 270-degree profile pushed out through the wall
+                rotate(270) mirror([0, 1, 0]) rotate([90, 0, 0]) linear_extrude(2 * wall) _nfill2d(r, bin_floor, 2 * wall);
+            }
         }
         polyhedron(clip[0], clip[1], convexity = 2);
     }
+
+// Scoop fillet profile in the (d, z) plane, d inward from the floor-level wall line; ext adds the lean zone d in [-ext, 0].
+// 100 sides, not the block's 96: where the chamfer fillet crosses the flat one, equal facet heights would meet edge on edge.
+module _nfill2d(r, bin_floor, ext) difference() {
+    translate([-ext, bin_floor - 0.01]) square([r + ext, r + 0.01]);
+    translate([r, bin_floor + r]) circle(r, $fn = 100);
+}
 
 // Dividers: px / py = [[position, prismoid data], ...] along X / Y, clipped by the VNF clip.
 module _ndividers(px, py, clip)

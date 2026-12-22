@@ -83,6 +83,12 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect3 = rect([top * footprint.x - walls, top * footprint.y - walls], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - walls, top * footprint.y - taper - walls], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
+    module _scoops() for (e = scoops) {
+        r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
+                ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0));
+        if (r >= 3) scoop(footprint, e, r);
+        else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
+    }
     // T34: default calls (anchor BOT, spin 0, orient UP, no children) skip attachable(): attachable(BOT) then
     // down(height / 2) is the identity, and attachable() costs about 10 nesting levels (see native.scad).
     module _body()
@@ -104,13 +110,22 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                         _nvslot_box(edge_angle, vm, [-vcard.x / 2 - 0.3, -vT, vR - 2], [vcard.x + 0.6, vT, lip_height + 10]);
                     }
                 }
-                // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
-                for (e = scoops) {
-                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
-                            ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0));
-                    if (r >= 3) scoop(footprint, e, r);
-                    else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
+                // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge, running through
+                // both corner chamfers to a round end on each side wall (T135). On a short bin a round end can climb
+                // the label wall into the card's space. vslot: the upright holder's body is kept clear of it (the
+                // holder is solid there anyway, except its card pocket and window, which must stay open). slot: the
+                // frame's pocket and window are (the frame is solid around them). A side wall's round end tops out at
+                // height - 2, up to card thickness + 0.1 mm above the pocket floor, and the pocket can span its corner
+                // (e.g. a 32 mm card on a 1-unit edge).
+                if (vslot && len(scoops) > 0) difference() {
+                    _scoops();
+                    _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2 - 0.01, -vT - 0.01, vzp - 1], [vcard.x + 3.02, vT + 1.01, vR - vzp + 2]);
                 }
+                else if (slot && len(scoops) > 0) difference() {
+                    _scoops();
+                    _nbox(edge_angle, [-card.x / 2 - 0.31, shelf_y0 - label_height - 1.01, height - 1 - drop - 0.01], [card.x + 0.62, card.y + 1.32, drop + 1.02]);
+                }
+                else _scoops();
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 difference() {
                     dividers(footprint, zone_ratios, div_top);
@@ -204,6 +219,26 @@ module stacking_lip(footprint, h, c, ledge = 1.5) {
 function _edge_angle(e) = e == "back" ? 0 : e == "left" ? 90 : e == "front" ? 180 : e == "right" ? 270
     : assert(false, str("edge must be back/front/left/right, got ", e));
 
+// Plan distance from the box [bx, by] to the floor outline that edge w's scoop follows: the flat wall, both 7 mm
+// corner chamfers and their ends J on the side walls (T135). The scoop stands at the fillet's height for that
+// distance (0 where the box reaches the outline). c0 = cavity size at the floor.
+function _scoop_path(c0, w, ch = 7) = let(X = c0.x / 2, Y = c0.y / 2)
+    w == "back"  ? [[-X, Y - ch], [-X + ch, Y], [X - ch, Y], [X, Y - ch]]
+  : w == "front" ? [[-X, -Y + ch], [-X + ch, -Y], [X - ch, -Y], [X, -Y + ch]]
+  : w == "right" ? [[X - ch, -Y], [X, -Y + ch], [X, Y - ch], [X - ch, Y]]
+  :                [[-X + ch, -Y], [-X, -Y + ch], [-X, Y - ch], [-X + ch, Y]];
+function _pt_seg(p, a, b) = let(d = b - a, t = max(0, min(1, (p - a) * d / (d * d)))) norm(p - a - t * d);
+function _pt_box(p, bx, by) = norm([max(0, bx[0] - p.x, p.x - bx[1]), max(0, by[0] - p.y, p.y - by[1])]);
+// box to segment: 0 if they meet (no separating axis among x, y and the segment's normal), else the closest
+// corner-to-segment or end-to-box distance
+function _box_seg(bx, by, a, b) =
+    let(cs = [[bx[0], by[0]], [bx[1], by[0]], [bx[1], by[1]], [bx[0], by[1]]],
+        n = [b.y - a.y, a.x - b.x], sd = [for (c = cs) (c - a) * n],
+        meet = max(a.x, b.x) >= bx[0] && min(a.x, b.x) <= bx[1] && max(a.y, b.y) >= by[0] && min(a.y, b.y) <= by[1]
+               && min(sd) <= 0 && max(sd) >= 0)
+    meet ? 0 : min(concat([for (c = cs) _pt_seg(c, a, b)], [_pt_box(a, bx, by), _pt_box(b, bx, by)]));
+function _scoop_box_dist(c0, w, bx, by) = let(p = _scoop_path(c0, w)) min([for (i = [0 : 2]) _box_seg(bx, by, p[i], p[i + 1])]);
+
 // Fillet along the inner wall of edge e (built at +Y, then turned), clipped like the dividers so it
 // stays inside the wall at the chamfered corners.
 module scoop(footprint, e, r, $fn = 96) {
@@ -277,8 +312,7 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
                    L = l + 3,
                    bx = xd ? (f == "right" ? [div - T, div] : [div, div + T]) : [mid - L / 2, mid + L / 2],
                    by = xd ? [mid - L / 2, mid + L / 2] : (f == "back" ? [div - T, div] : [div, div + T]),
-                   dist = [for (w = scoops) w == "back" ? c0.y / 2 - by[1] : w == "front" ? by[0] + c0.y / 2
-                                          : w == "right" ? c0.x / 2 - bx[1] : bx[0] + c0.x / 2],
+                   dist = [for (w = scoops) _scoop_box_dist(c0, w, bx, by)],
                    sc_top = max([0, for (k = dist) k < scoop_r ? bin_floor + scoop_r - sqrt(scoop_r * scoop_r - (scoop_r - max(0, k)) ^ 2) : 0]))
                if (hi - lo >= L && sc_top <= zbot) l],
         why = is_undef(i) ? str("can't read \"", f, "\" (use col,row,face)")
