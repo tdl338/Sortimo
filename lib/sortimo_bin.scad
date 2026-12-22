@@ -17,7 +17,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                    scoops = [], scoop_radius = 15,
                    stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
                    label_style = "shelf", card_lengths = [30, 20], card_depth = 8, card_thickness = 0.5,
-                   divider_labels = [], anchor = BOT, spin = 0, orient = UP) {
+                   divider_labels = [], anchor = BOT, spin = 0, orient = UP, vslot_bottom_lip = 1.2) {
     edge_angle = label_edge == "back" ? 0 : label_edge == "left" ? 90 : label_edge == "front" ? 180 : label_edge == "right" ? 270
                : assert(false, str("label_edge must be back/front/left/right, got ", label_edge));
     side = (label_edge == "back" || label_edge == "front") ? 1 : 0;   // axis the shelf is at the end of
@@ -39,6 +39,26 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     drop = slot ? card.z + 0.3 + 0.8 : 0;                            // pocket (card + 0.3) + 0.8 mm top frame
     assert(!slot || card.y + 0.3 + 1 <= label_height, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3));
     if (slot) echo(str("Label card (", label_edge, " edge): ", card.x, " x ", card.y, " x ", card.z, " mm"));
+    // label_style "vslot" (T123): the card stands upright against the inside of the label wall, in the divider-label
+    // holder (pocket card + 0.3, 0.8 mm plate with a window, open at the top, 45 deg underside; native.scad), tilted
+    // so it lies on the wall (the inner face leans outward going up). Card top 0.3 mm and frame top 2 mm under
+    // vR = rim - 1. The card is the longest of card_lengths whose pocket clears the 7 mm corner chamfers at the pocket
+    // floor; on an edge too short for any, the label falls back to the text shelf (as the slot does).
+    // vslot_bottom_lip: 1.2 = frame (lips on the sides and bottom), 0 = rails (side rails only).
+    want_vslot = label && label_style == "vslot";
+    vcav = function(z) let(c = _cavity_at(footprint, z)) side == 1 ? c : [c.y, c.x];   // cavity in the shelf frame
+    vR = height - 1;
+    vT = card_thickness + 0.3 + 0.8;                                  // holder depth off the wall
+    vzp = vR - card_depth - 0.3;                                      // pocket floor
+    vmax = vcav(vzp).x - 14 - 0.6;                                    // straight wall at the pocket floor, less end play
+    fit_v = [for (l = lens) if (l <= vmax) l];
+    if (want_vslot && len(fit_v) == 0)
+        echo(str("WARNING: no label card fits the ", label_edge, " edge (max ", floor(vmax), " mm, cards ", lens, "); using the text shelf"));
+    vslot = want_vslot && len(fit_v) > 0;
+    vcard = vslot ? [fit_v[0], card_depth, card_thickness] : [0, 0, 0];
+    if (vslot) echo(str("Label card (", label_edge, " edge): ", vcard.x, " x ", vcard.y, " x ", vcard.z, " mm"));
+    // canonical holder (face y = 0, toward -y) -> tilted onto the wall's inner face, pivot at height vR
+    vm = move([0, vcav(vR).y / 2, vR]) * xrot(-atan(taper / 2 / (height - bin_floor))) * move([0, 0, -vR]);
     // Divider label holders (G-12/G-13): one per entry [col, row, face]; col 0 = leftmost (-X), row 0 = front (-Y),
     // face = the compartment's left/right/front/back side, which must be a divider. Bad entries: WARNING, skipped.
     dl_notch = 12;                                                      // finger notch in the divider behind the card
@@ -70,11 +90,22 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         // so this equals v1.3's diff()/tag("remove") without BOSL2's multi-pass tag evaluation.
         difference() {
             union() {
-                polyhedron(shell[0], shell[1], convexity = 2);
-                if (stacking_lip) stacking_lip(footprint, lip_height, lip_clearance);
+                if (!(stacking_lip && vslot)) polyhedron(shell[0], shell[1], convexity = 2);
+                if (stacking_lip && !vslot) stacking_lip(footprint, lip_height, lip_clearance);
+                // vslot + lip: shell and lip are unioned on their own first (in one flat union with the card holder,
+                // manifold re-triangulated the shell/lip seam and cut a 0.24 mm notch into the outer top edge at some
+                // heights). The lip gets a drop channel for the card through its ledge, back face = the wall plane.
+                if (stacking_lip && vslot) union() {
+                    polyhedron(shell[0], shell[1], convexity = 2);
+                    difference() {
+                        stacking_lip(footprint, lip_height, lip_clearance);
+                        _nvslot_box(edge_angle, vm, [-vcard.x / 2 - 0.3, -vT, vR - 2], [vcard.x + 0.6, vT, lip_height + 10]);
+                    }
+                }
                 // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge.
                 for (e = scoops) {
-                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge ? label_height + 1 + drop : 0));
+                    r = min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
+                            ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0));
                     if (r >= 3) scoop(footprint, e, r);
                     else echo(str("WARNING: no room for a scoop on the ", e, " wall (radius ", r, " mm)"));
                 }
@@ -83,6 +114,8 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     dividers(footprint, zone_ratios, div_top);
                     if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
                     _nnotches(holders, dl_notch, wall);
+                    // vslot: in the holder's span, dividers end at the frame's face from its floor up (merged below).
+                    if (vslot) _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2, -vT, vzp - 1], [vcard.x + 3, vT + 1, card_depth + 10]);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
                 if (len(holders) > 0) intersection() {
@@ -91,7 +124,18 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                                    z = [bin_floor, height], slices = 0))
                         polyhedron(cav[0], cav[1], convexity = 2);
                 }
-                if (label) {
+                if (vslot) {
+                    intersection() {
+                        _nvslot(edge_angle, vm, vcard, vR, vslot_bottom_lip);
+                        let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
+                            polyhedron(clip[0], clip[1], convexity = 2);
+                    }
+                    let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
+                        ds  = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor)[side]))
+                    for (d = ds) if (sgn * d + wall / 2 > shelf_y0 - label_height)
+                        echo(str("WARNING: divider at ", d, " mm stands in front of the ", label_edge, " label card"));
+                }
+                if (label && !vslot) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {

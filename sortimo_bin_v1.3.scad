@@ -30,8 +30,9 @@ divider_height = 100;  //[5:5:100]
 /* [Labels] */
 label = true;
 label_edge = "back"; // [back, front, left, right]
-// shelf = printed text on a shelf; slot = a frame that holds a paper or printed card
-label_style = "shelf"; // [shelf, slot]
+// shelf = printed text on a shelf; slot = a horizontal frame on the shelf that holds a paper or printed card;
+// vslot = a vertical frame on the inside of the label wall: the card stands upright, nearly flush with the wall
+label_style = "shelf"; // [shelf, slot, vslot]
 // Label card lengths (mm); each slot gets the longest that fits (Q30: 30 and 20)
 card_lengths = [30, 20];
 card_depth = 8;        // [6:0.5:10]
@@ -68,8 +69,9 @@ magnets = true;
 
 /* [Hidden] */
 dl_debug = false;   // echo divider label holder placements (tests)
+vslot_bottom_lip = 1.2;   // vslot window: 1.2 = frame (side and bottom lips), 0 = rails (side rails only)
 footprint = [footprint_x, footprint_y];
-total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_height, label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
+total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_style == "vslot" ? max(label_height, card_depth + card_thickness + 2.4) : label_height, label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
 height = stacking_lip ? total_height - lip_height : total_height;
 if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
@@ -82,4 +84,5 @@ else sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magn
             scoops = [for (e = [["front", scoop_front], ["back", scoop_back], ["left", scoop_left], ["right", scoop_right]]) if (e[1]) e[0]],
             scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height,
             label_style = label_style, card_lengths = card_lengths,
-            card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels);
+            card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels,
+            vslot_bottom_lip = vslot_bottom_lip);

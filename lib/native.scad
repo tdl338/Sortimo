@@ -107,7 +107,8 @@ module _ndividers(px, py, clip)
 // a window (lips 1.2 mm on the sides and bottom, open at the top); the underside is a 45 deg chamfer (no support).
 // The holder top is 2 mm under the divider top, the card top 0.3 mm under it; a notch in the divider exposes the
 // card's back for a pinch grip.
-module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0) {
+// bottom_lip: the window's bottom lip (default `lip`); 0 leaves only the side rails in front of the card (vslot rails).
+module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0, bottom_lip = undef) {
     pk = card.z + 0.3; T = pk + plate;
     zp = div_top - card.y - 0.3; zt = div_top - 2; zb = zp - floor_t;
     L = card.x + 0.6 + 2 * lip;
@@ -120,7 +121,8 @@ module divider_card_holder(card, div_top, lip = 1.2, plate = 0.8, floor_t = 1.0)
             }
         }
         translate([-card.x / 2 - 0.3, -pk, zp]) _ncube([card.x + 0.6, pk, zt - zp + 1]);
-        translate([-card.x / 2 + lip, -T - 1, zp + lip]) _ncube([card.x - 2 * lip, T + 1 - pk + 0.01, zt - zp]);
+        translate([-card.x / 2 + lip, -T - 1, zp + (is_undef(bottom_lip) ? lip : bottom_lip)])
+            _ncube([card.x - 2 * lip, T + 1 - pk + 0.01, zt - zp]);
     }
 }
 // holders: [x, y, angle, div_top, card length, entry]: holder origin on the divider face, rotation from canonical.
@@ -129,6 +131,14 @@ module _nholders(holders, cd, ct)
 // The finger notch in the divider behind each holder (width w).
 module _nnotches(holders, w, wall)
     for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) translate([-w / 2, -0.01, h[3] - 2]) _ncube([w, wall + 0.02, 10]);
+
+// ---- Vertical card slot (label_style "vslot") ----
+// The holder above on the inside of the label wall (shelf frame: label wall at +Y), turned by `angle` like the shelf.
+// m (from sortimo_bin.scad) tilts the canonical holder about x so its back face lies in the wall's inner face, which
+// leans outward going up: the pocket gap stays even, and the card leans on the wall.
+module _nvslot(angle, m, card, ref, bottom_lip) rotate(angle) multmatrix(m) divider_card_holder(card, ref, bottom_lip = bottom_lip);
+// A box in the same tilted frame (divider cut, lip channel): corner p, size s.
+module _nvslot_box(angle, m, p, s) rotate(angle) multmatrix(m) translate(p) _ncube(s);
 
 // Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
 // with 1.2 mm lips on the sides and back. rim = the bin's top outer size per unit (dimensions.scad `top`).
