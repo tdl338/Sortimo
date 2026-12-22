@@ -434,11 +434,16 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
                  label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops) : [],
         lo = lo1 + (len(pf) > 0 ? yv : 0), hi = hi1 - (len(pb) > 0 ? yv : 0),
         partner = len(pf) > 0 ? " front" : len(pb) > 0 ? " back" : "",
-        mid = (lo + hi) / 2,
+        // T189: centered on the compartment (its span at the floor, as the planner draws it) and moved only as far as
+        // the clear span [lo, hi] needs: by the lip margin, the label strip, the corner partner.
+        cmid = !v ? 0 : xd ? ((j == 0 ? -c0.y / 2 : dy[j - 1] + dt / 2) + (j == ny - 1 ? c0.y / 2 : dy[j] - dt / 2)) / 2
+                           : ((i == 0 ? -c0.x / 2 : dx[i - 1] + dt / 2) + (i == nx - 1 ? c0.x / 2 : dx[i] - dt / 2)) / 2,
+        at = function(L) min(max(cmid, lo + L / 2), hi - L / 2),
         ang = f == "back" ? 0 : f == "front" ? 180 : f == "right" ? -90 : 90,
         span_ok = !v ? [] : [for (l = lens) if (hi - lo >= l + 3) l],
         fits = !v ? [] : [for (l = lens) let(
                    L = l + 3,
+                   mid = at(L),
                    bx = xd ? (f == "right" ? [div - T, div] : [div, div + T]) : [mid - L / 2, mid + L / 2],
                    by = xd ? [mid - L / 2, mid + L / 2] : (f == "back" ? [div - T, div] : [div, div + T]),
                    dist = [for (w = scoops) _scoop_box_dist(c0, w, bx, by)],
@@ -455,7 +460,8 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
             : len(fits) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side: a finger scoop rises above the holder's bottom (z ",
                                    round(zbot * 10) / 10, "); raise the dividers or drop the scoop")
             : "",
-        warned = why == "" ? 0 : quiet ? 1 : echo(str("WARNING: divider label ", e, " skipped: ", why)) 1)
+        warned = why == "" ? 0 : quiet ? 1 : echo(str("WARNING: divider label ", e, " skipped: ", why)) 1,
+        mid = warned == 0 ? at(fits[0] + 3) : 0)
         if (warned == 0) (xd ? [div, mid, ang, dtop, fits[0], e] : [mid, div, ang, dtop, fits[0], e])
     ];
 
