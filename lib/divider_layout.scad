@@ -13,16 +13,16 @@ function _split_on(s, sep) =
     len(s) == 0 ? [] :
     let(pos = search(sep, s))
     pos == [] ? [s] :
-    concat([substr(s, 0, pos[0])], _split_on(substr(s, pos[0] + 1), sep));
+    concat([_r_substr(s, 0, pos[0])], _split_on(_r_substr(s, pos[0] + 1), sep));
 
 function _trimmed_uint(s) = max(1, _parse_uint(s));
 
 // "1,2" / "1:2" / "1, 2" / "1.5:1" → numbers. Spaces ignored; "," and ":" both separate;
 // a token that is not a positive number becomes 1 (and is echoed as a warning).
-function parse_zone_ratios(s) = len(str_strip(s, " ")) == 0 ? [1] :
-    let(toks = [for (t = str_split(str_replace_char(str_strip(s, " "), ":", ","), ",")) str_strip(t, " ")],
-        vals = [for (t = toks) let(v = parse_num(t)) is_num(v) && v > 0 ? v : 1],
-        bad  = [for (t = toks) let(v = parse_num(t)) if (!(is_num(v) && v > 0)) t])
+function parse_zone_ratios(s) = len(_r_strip(s, " ")) == 0 ? [1] :
+    let(toks = [for (t = _r_split(_r_replace_char(_r_strip(s, " "), ":", ","), ",")) _r_strip(t, " ")],
+        vals = [for (t = toks) let(v = _r_num(t)) is_num(v) && v > 0 ? v : 1],
+        bad  = [for (t = toks) let(v = _r_num(t)) if (!(is_num(v) && v > 0)) t])
     len(bad) > 0 ? echo(str("WARNING: zone ratio(s) ", bad, " are not positive numbers; using 1")) vals : vals;
 
 function _as_ratios(spec) = is_string(spec) ? parse_zone_ratios(spec) : spec;

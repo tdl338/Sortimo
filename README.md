@@ -24,9 +24,14 @@ The `cullenect` label style and divider label style make sockets for Cullenect c
 (MIT License), https://github.com/CullenJWebb/Cullenect-Labels. The sockets are built here from Cullenect's published
 dimensions; no Cullenect code is included. Make the labels with Cullenect's own tools.
 
+The string and number helpers in `lib/strings.scad` are lean copies of BOSL2 functions (BSD-2-Clause,
+https://github.com/BelfrySCAD/BOSL2), so the rules entry runs without BOSL2.
+
 ## Layout
 
 - **`sortimo_bin_v*.scad`** — entry files for bin generation (Customizer + render).
+- **`sortimo_rules.scad`** — rules only, no geometry and no BOSL2: echoes the bin's messages and `PLAN = [...]`
+  (heights, label and divider decisions); `probe_faces = true` also echoes `PROBE = [...]` for every free divider face.
 - **`lib/`** — shared dimensions and bin modules (users normally do not edit these).
 - **`drug-box/`** — paramedic drug box inserts and accessories.
 
