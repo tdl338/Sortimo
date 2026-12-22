@@ -94,6 +94,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     if (vslot) echo(str("Label card (", label_edge, " edge): ", vcard.x, " x ", vcard.y, " x ", vcard.z, " mm"));
     // canonical holder (face y = 0, toward -y) -> tilted onto the wall's inner face, pivot at height vR
     vm = move([0, vcav(vR).y / 2, vR]) * xrot(-atan(taper / 2 / (height - bin_floor))) * move([0, 0, -vR]);
+    // T179: a divider parallel to the label edge whose back face is past the shelf's inner edge stands under the
+    // shelf's 45-degree underside, and with the floor, walls and that underside it closed the zone behind it (a sealed
+    // pocket). Such a divider stops 2 mm under the underside where its back face meets it. div_tops: the top of each
+    // divider along `side` (div_top for the others).
+    lsgn = (label_edge == "back" || label_edge == "right") ? 1 : -1;
+    div_tops = [for (d = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor, wt)[side], dt))
+                let(b = lsgn * d + dt / 2)
+                label && !vslot && b > shelf_y0 - lh ? min(div_top, height - 1 - drop - lh + (shelf_y0 - b) - 2) : div_top];
     // Divider label holders (G-12/G-13): one per entry [col, row, face]; col 0 = leftmost (-X), row 0 = front (-Y),
     // face = the compartment's left/right/front/back side, which must be a divider. Bad entries: WARNING, skipped.
     dl_notch = 12;                                                      // finger notch in the divider behind the card
@@ -104,7 +112,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     holders = _divider_holders(footprint, zone_ratios, is_string(divider_labels) ? _parse_divider_labels(divider_labels) : divider_labels,
                                dcul ? (cullenect_width > 0 ? [cullenect_width] : [for (n = [9 : -1 : 1]) 42 * n - 6]) : lens,
                                card_depth, card_thickness, div_top, label ? label_edge : "", lh,
-                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt, cul = dcul);
+                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt, cul = dcul, tops = [side, div_tops]);
     for (h = holders) echo(dcul ? str("Divider Cullenect label ", h[5], ": ", h[4], " x 11 mm")
                                 : str("Divider label card ", h[5], ": ", h[4], " x ", card_depth, " x ", card_thickness, " mm"));
     if (dl_debug) for (h = holders) echo(str("DLH ", h));
@@ -188,7 +196,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // and the faces an uncolored cutter makes would otherwise get a color of their own.
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 color([1, 0, 0]) difference() {
-                    dividers(footprint, zone_ratios, div_top, wt = wt, dt = dt);
+                    dividers(footprint, zone_ratios, div_top, wt = wt, dt = dt, tops = [side, div_tops]);
                     if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - lh, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
                     if (!dcul) _nnotches(holders, dl_notch, dt);
                     // vslot: in the holder's span, dividers end at the frame's face from its floor up (merged below).
@@ -229,11 +237,13 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                                                 : skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
                             polyhedron(clip[0], clip[1], convexity = 2);
                     }
-                    // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
-                    let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
-                        ds  = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor, wt)[side], dt))
-                    for (d = ds) if (sgn * d + dt / 2 > shelf_y0 - lh)
-                        echo(str("WARNING: divider at ", d, " mm sits under the ", label_edge, " label shelf"));
+                    // A divider parallel to the label edge that lands under the shelf leaves a sliver zone; it is
+                    // lowered to 2 mm under the shelf's underside (T179, div_tops).
+                    let(ds = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor, wt)[side], dt))
+                    for (k = [0 : 1 : len(ds) - 1]) if (lsgn * ds[k] + dt / 2 > shelf_y0 - lh)
+                        echo(str("WARNING: divider at ", ds[k], " mm sits under the ", label_edge, " label shelf",
+                                 div_tops[k] < div_top ? str(": lowered by ", div_top - div_tops[k], " mm to ", div_tops[k],
+                                                             " mm, 2 mm under the shelf") : ""));
                 }
             }
             // Half cells are always on +X / +Y (as v1.3); half bins are rotated to fit (G-02).
@@ -350,7 +360,8 @@ module scoop(footprint, e, r, $fn = 96, wt = wall) {
                                        z = [bin_floor - 0.01, bin_floor + r], slices = 0), wt, bin_floor);
 }
 
-module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall) {
+// tops = [axis, [top per divider along that axis]] (T179: dividers under the label shelf stop lower); others: height_top.
+module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall, tops = undef) {
     z1 = max(height_top, bin_floor + 1);      // v1.3 errored when divider top was below the floor
     c0 = _cavity_at(footprint, bin_floor, wt);
     c1 = _cavity_at(footprint, z1, wt);
@@ -358,10 +369,14 @@ module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall) {
     // chamfered corner then stops inside the wall instead of poking through the outer face.
     clip = skin([rect(c0 + [wt, wt], chamfer = 7), rect(c1 + [wt, wt], chamfer = 7)],
                 z = [bin_floor, z1], slices = 0);
-    _ndividers([for (x = _divider_centers(zone_ratios[0], c0.x, dt))
-                   [[x, 0, bin_floor], _prismoid_data([dt, c0.y + wt], [dt, c1.y + wt], z1 - bin_floor)]],
-               [for (y = _divider_centers(zone_ratios[1], c0.y, dt))
-                   [[0, y, bin_floor], _prismoid_data([c0.x + wt, dt], [c1.x + wt, dt], z1 - bin_floor)]],
+    // a lowered divider (top under height_top): its own top and cavity there
+    low = function(a, k) !is_undef(tops) && tops[0] == a && tops[1][k] < height_top ? max(tops[1][k], bin_floor + 1) : undef;
+    xs = _divider_centers(zone_ratios[0], c0.x, dt);
+    ys = _divider_centers(zone_ratios[1], c0.y, dt);
+    _ndividers([for (k = [0 : 1 : len(xs) - 1]) let(zl = low(0, k), c = is_undef(zl) ? c1 : _cavity_at(footprint, zl, wt))
+                   [[xs[k], 0, bin_floor], _prismoid_data([dt, c0.y + wt], [dt, c.y + wt], (is_undef(zl) ? z1 : zl) - bin_floor)]],
+               [for (k = [0 : 1 : len(ys) - 1]) let(zl = low(1, k), c = is_undef(zl) ? c1 : _cavity_at(footprint, zl, wt))
+                   [[0, ys[k], bin_floor], _prismoid_data([c0.x + wt, dt], [c.x + wt, dt], (is_undef(zl) ? z1 : zl) - bin_floor)]],
                clip);
 }
 
@@ -376,7 +391,7 @@ function _parse_divider_labels(s) =
 // cul (T127): Cullenect sockets instead of card holders; lens are then label widths, and the body is the socket pad
 // (1.6 mm off the divider, top 2 mm under the divider top, socket floor 14 mm under that, 1 mm floor, 45 deg underside).
 function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on = false, quiet = false,
-                          wt = wall, dt = wall, cul = false) =
+                          wt = wall, dt = wall, cul = false, tops = undef) =
     let(c0 = _cavity_at(footprint, bin_floor, wt),
         dx = _divider_centers(zr[0], c0.x, dt), dy = _divider_centers(zr[1], c0.y, dt),
         nx = len(dx) + 1, ny = len(dy) + 1,
@@ -397,6 +412,13 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
         div = !ok_idx ? undef : f == "right" ? (i < nx - 1 ? dx[i] - dt / 2 : undef) : f == "left" ? (i > 0 ? dx[i - 1] + dt / 2 : undef)
             : f == "back" ? (j < ny - 1 ? dy[j] - dt / 2 : undef) : f == "front" ? (j > 0 ? dy[j - 1] + dt / 2 : undef) : undef,
         v = !is_undef(div),
+        // T179: a holder on a lowered divider (tops, as for dividers()) hangs from that divider's top
+        dtop = is_undef(tops) || !v ? div_top
+             : let(a = xd ? 0 : 1, k = f == "right" ? i : f == "left" ? i - 1 : f == "back" ? j : j - 1)
+               a == tops[0] && tops[1][k] < div_top ? tops[1][k] : div_top,
+        zbot = cul ? dtop - 2 - 14 - 1.0 - T : dtop - cd - 0.3 - 1.0 - T,
+        cz = _cavity_at(footprint, max(bin_floor, zbot), wt),
+        m = 0.2 + (lip_on ? max(0, min(ledge_w, (dtop - 2 - (height - 2.5 - ledge_lo)) * (ledge_w / (2 + ledge_lo))) - 1.2) : 0),
         // clear span along the divider: crossing dividers, outer walls (margin m), and the label strip
         lo0 = !v ? 0 : xd ? (j == 0 ? -cz.y / 2 + m : dy[j - 1] + dt / 2) : (i == 0 ? -cz.x / 2 + m : dx[i - 1] + dt / 2),
         hi0 = !v ? 0 : xd ? (j == ny - 1 ? cz.y / 2 - m : dy[j] - dt / 2) : (i == nx - 1 ? cz.x / 2 - m : dx[i] - dt / 2),
@@ -407,9 +429,9 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
         yv = cul ? T + 0.2 : 0.15 + ct + 0.2,
         has = function(q) len([for (k = entries) if (k == q) 1]) > 0,
         pf = xd && j > 0 && has([i, j, "front"]) ? _divider_holders(footprint, zr, [[i, j, "front"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops) : [],
         pb = xd && j < ny - 1 && has([i, j, "back"]) ? _divider_holders(footprint, zr, [[i, j, "back"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul, tops) : [],
         lo = lo1 + (len(pf) > 0 ? yv : 0), hi = hi1 - (len(pb) > 0 ? yv : 0),
         partner = len(pf) > 0 ? " front" : len(pb) > 0 ? " back" : "",
         mid = (lo + hi) / 2,
@@ -434,7 +456,7 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
                                    round(zbot * 10) / 10, "); raise the dividers or drop the scoop")
             : "",
         warned = why == "" ? 0 : quiet ? 1 : echo(str("WARNING: divider label ", e, " skipped: ", why)) 1)
-        if (warned == 0) (xd ? [div, mid, ang, div_top, fits[0], e] : [mid, div, ang, div_top, fits[0], e])
+        if (warned == 0) (xd ? [div, mid, ang, dtop, fits[0], e] : [mid, div, ang, dtop, fits[0], e])
     ];
 
 // Printable label card (G-15): card_size plate with raised text kept `inset` from every edge (the holders'
