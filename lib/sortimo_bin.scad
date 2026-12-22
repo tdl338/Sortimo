@@ -269,6 +269,10 @@ function _box_seg(bx, by, a, b) =
     meet ? 0 : min(concat([for (c = cs) _pt_seg(c, a, b)], [_pt_box(a, bx, by), _pt_box(b, bx, by)]));
 function _scoop_box_dist(c0, w, bx, by) = let(p = _scoop_path(c0, w)) min([for (i = [0 : 2]) _box_seg(bx, by, p[i], p[i + 1])]);
 
+// The walls on the local +x (mirror 0) and -x (mirror 1) side of a scoop on edge e, after rotate(_edge_angle(e)) (T171).
+function _side_edges(e) = e == "back" ? ["right", "left"] : e == "front" ? ["left", "right"]
+                        : e == "left" ? ["back", "front"] : ["front", "back"];
+
 // Fillet along the inner wall of edge e (built at +Y, then turned), clipped like the dividers so it
 // stays inside the wall at the chamfered corners.
 // Scoops of radius r on the edges es, one clip, each corner's chamfer piece once (T166). A corner gets a piece when
@@ -281,7 +285,8 @@ module scoop_group(footprint, es, r, $fn = 96, wt = wall) {
         if (has(sy > 0 ? "back" : "front") || has(sx > 0 ? "right" : "left")) [sx, sy]];
     _nscoop_group(c0, [for (e = es) (e == "back" || e == "front") ? c0 : [c0.y, c0.x]], [for (e = es) _edge_angle(e)], r,
                   skin([rect(c0 + [wt, wt], chamfer = 7), rect(c1 + [wt, wt], chamfer = 7)],
-                       z = [bin_floor - 0.01, bin_floor + r], slices = 0), wt, bin_floor, corners);
+                       z = [bin_floor - 0.01, bin_floor + r], slices = 0), wt, bin_floor, corners,
+                  leans = [for (e = es) let(sd = _side_edges(e)) [!has(sd[0]), !has(sd[1])]]);
 }
 
 module scoop(footprint, e, r, $fn = 96, wt = wall) {

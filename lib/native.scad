@@ -100,10 +100,10 @@ module _nlip(a, b, c, d)
 // copies differed in the last bits (thin flaps); one piece made by one scoop ended a float64 ulp away from where the
 // other scoop's round end starts (needles: zero-area triangles at the scoop top, T158). Here the piece runs from J on
 // the side wall (x = X) to V on the edge wall (y = Y) through a shear whose extrusion column is exactly V - J.
-module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7)
+module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7, leans = undef)
     intersection() {
         union() {
-            for (i = [0 : 1 : len(angles) - 1]) _nscoop_body(frs[i], r, angles[i], wall, bin_floor, ch);
+            for (i = [0 : 1 : len(angles) - 1]) _nscoop_body(frs[i], r, angles[i], wall, bin_floor, ch, leans == undef ? [true, true] : leans[i]);
             for (k = corners) multmatrix([[k.x, 0, 0, 0], [0, k.y, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
                 translate([c0.x / 2, c0.y / 2 - ch, bin_floor + r])
                     multmatrix([[cos(225), 0, -ch, 0], [sin(225), 0, ch, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
@@ -113,7 +113,7 @@ module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7)
     }
 
 // One scoop without its chamfer pieces (block - cylinder, round ends, side-wall lean zones), turned to its edge.
-module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7)
+module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7, lean = [true, true])
     rotate(angle) {
         difference() {
             translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
@@ -121,7 +121,8 @@ module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7)
         }
         for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, bin_floor + r]) {
             rotate(270) scale(r / 64) rotate_extrude(angle = -48.75) _nfill2d(r, 0);
-            rotate(270) mirror([0, 1, 0]) rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(2 * wall) _nfill2d(r, 2 * wall);
+            // T171: no lean piece where the side wall has its own scoop in this group (its body fills there)
+            if (lean[m]) rotate(270) mirror([0, 1, 0]) rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(2 * wall) _nfill2d(r, 2 * wall);
         }
     }
 
