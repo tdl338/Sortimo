@@ -124,12 +124,23 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect3 = rect([top * footprint.x - 2 * wt, top * footprint.y - 2 * wt], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - 2 * wt, top * footprint.y - taper - 2 * wt], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
-    scoop_rs = [for (e = scoops) min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
+    scoop_r0 = [for (e = scoops) min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
                 ? (vslot ? card_depth + card_thickness + 3.4 : lh + 1 + drop) : 0))];
+    // T178: with scoops on two opposite walls, a radius over half the cavity's span makes the two fillets cross
+    // mid-bin (a ridge that other scoops' surfaces then meet: bad mesh). Such a scoop is capped at half the span.
+    scoop_c0 = _cavity_at(footprint, bin_floor, wt);
+    scoop_span = [for (e = scoops) (e == "back" || e == "front") ? scoop_c0.y : scoop_c0.x];
+    scoop_opp = [for (e = scoops) let(o = e == "back" ? "front" : e == "front" ? "back" : e == "left" ? "right" : "left")
+                 len([for (j = [0 : 1 : len(scoops) - 1]) if (scoops[j] == o && scoop_r0[j] >= 3) j]) > 0];
+    scoop_rs = [for (i = [0 : 1 : len(scoops) - 1]) scoop_opp[i] && 2 * scoop_r0[i] > scoop_span[i]
+                ? scoop_span[i] / 2 : scoop_r0[i]];
     // Scoops of one radius are built together, each corner's chamfer piece once (T166).
     module _scoops() {
         for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] < 3)
             echo(str("WARNING: no room for a scoop on the ", scoops[i], " wall (radius ", scoop_rs[i], " mm)"));
+        for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] != scoop_r0[i])
+            echo(str("Scoop on the ", scoops[i], " wall: radius ", scoop_rs[i], " mm (", scoop_r0[i],
+                     " capped at half the ", scoop_span[i], " mm cavity: scoops on both opposite walls)"));
         rs = [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] >= 3 && len([for (j = [0 : 1 : i - 1]) if (scoop_rs[j] == scoop_rs[i]) j]) == 0) scoop_rs[i]];
         for (r = rs) scoop_group(footprint, [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] == r) scoops[i]], r, wt = wt,
                                  others = [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] >= 3 && scoop_rs[i] != r) [scoops[i], scoop_rs[i]]]);
@@ -212,7 +223,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                         // With a lip, the clip is the cavity grown by wt / 2 per side, as for the dividers and scoops:
                         // the shelf's ends stop inside the wall, so no shelf face lies on the outer face. Clipped at the
                         // outer face, the union left zero-volume fins or flaps there at some sizes (T152).
-                        let(clip = stacking_lip ? skin([rect(_cavity_at(footprint, bin_floor, wt) + [wt, wt], chamfer = 7),
+                        let(clip = true ? skin([rect(_cavity_at(footprint, bin_floor, wt) + [wt, wt], chamfer = 7),
                                                         rect(_cavity_at(footprint, height, wt) + [wt, wt], chamfer = 7)],
                                                        z = [bin_floor, height], slices = 0)
                                                 : skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))

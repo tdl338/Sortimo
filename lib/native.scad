@@ -107,7 +107,7 @@ module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7,
             for (k = corners) multmatrix([[k.x, 0, 0, 0], [0, k.y, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
                 translate([c0.x / 2, c0.y / 2 - ch, bin_floor + r])
                     multmatrix([[cos(225), 0, -ch, 0], [sin(225), 0, ch, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
-                        scale([r / 64, r / 64, 1]) linear_extrude(1) _nfill2d(r, 2 * wall);
+                        scale([r / 64, r / 64, 1]) linear_extrude(1) _nfill2d(r, 2 * wall + r / 4);
         }
         polyhedron(clip[0], clip[1], convexity = 2);
     }
@@ -116,7 +116,7 @@ module _nscoop_group(c0, frs, angles, r, clip, wall, bin_floor, corners, ch = 7,
 module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7, lean = [true, true])
     rotate(angle) {
         difference() {
-            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
+            translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall + r / 4, r + 0.01]);
             translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
         }
         for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, bin_floor + r]) {
@@ -130,7 +130,7 @@ module _nscoop(fr, r, angle, clip, wall, bin_floor, ch = 7)
     intersection() {
         rotate(angle) union() {
             difference() {
-                translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall, r + 0.01]);
+                translate([-fr.x / 2 - wall, fr.y / 2 - r, bin_floor - 0.01]) _ncube([fr.x + 2 * wall, r + wall + r / 4, r + 0.01]);
                 translate([0, fr.y / 2 - r, bin_floor + r]) rotate([0, 90, 0]) cylinder(h = fr.x + 4 * wall, r1 = r, r2 = r, center = true);
             }
             for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, bin_floor + r]) {
@@ -144,7 +144,7 @@ module _nscoop(fr, r, angle, clip, wall, bin_floor, ch = 7)
                 // 1.8e-15 mm above the floor, and dividers standing on that floor then kept their bottom faces
                 // (zero-volume sheets, 8x6 with dividers; T152).
                 multmatrix([[cos(225), -sin(225), 0, 0], [sin(225), cos(225), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
-                    rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(ch * sqrt(2)) _nfill2d(r, 2 * wall);
+                    rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(ch * sqrt(2)) _nfill2d(r, 2 * wall + r / 4);
             }
         }
         polyhedron(clip[0], clip[1], convexity = 2);
