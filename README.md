@@ -18,6 +18,12 @@ OpenSCAD-2025.01.06 or later.  Do NOT use the 2021.01 version.   https://opensca
 
 The BOSL2 Library for OpenSCAD.  https://github.com/BelfrySCAD/BOSL2
 
+## Credits
+
+The `cullenect` label style and divider label style make sockets for Cullenect click labels by Cullen J Webb
+(MIT License), https://github.com/CullenJWebb/Cullenect-Labels. The sockets are built here from Cullenect's published
+dimensions; no Cullenect code is included. Make the labels with Cullenect's own tools.
+
 ## Layout
 
 - **`sortimo_bin_v*.scad`** — entry files for bin generation (Customizer + render).

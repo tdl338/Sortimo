@@ -21,6 +21,13 @@ function sortimo_bin_height(bin_height_sel, custom = h63, min_h = 15) =
 // drop: how far a slot-style shelf is lowered (card frame, G-11)
 function sortimo_min_height(label, label_height, drop = 0) = max(15, label ? bin_floor + 5 + label_height + 1 + drop : 0);
 
+// Label shelf depth: label_style "cullenect" needs at least 14 mm, 15 with a stacking lip (T127, specs/cullenect-plan.md),
+// plus 1.5 - wt with a lip on a wall thinner than 1.5 (the socket stays 3.05 mm in from the rim there, so the shelf grows
+// to keep the material under the socket's front edge); other styles use label_height as given. The planner must use the
+// same rule.
+function shelf_depth(label_style, label_height, stacking_lip, wt = wall) =
+    label_style == "cullenect" ? max(label_height, stacking_lip ? 15 + max(0, wall - wt) : 14) : label_height;
+
 function footprint_frac(fp) = [fp.x - floor(fp.x + 0.001), fp.y - floor(fp.y + 0.001)];
 
 // wt: wall thickness (T137; default wall = v1.3's 1.5)

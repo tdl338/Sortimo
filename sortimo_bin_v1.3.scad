@@ -38,13 +38,19 @@ label = true;
 label_edge = "back"; // [back, front, left, right]
 // shelf = printed text on a shelf; slot = a horizontal frame on the shelf that holds a paper or printed card;
 // vslot = a vertical frame on the inside of the label wall: the card stands upright, nearly flush with the wall
-label_style = "shelf"; // [shelf, slot, vslot]
+// cullenect = a socket in the shelf for a Cullenect click label (by Cullen J Webb, MIT); the shelf is at least 14 mm
+// deep (15 with a stacking lip)
+label_style = "shelf"; // [shelf, slot, vslot, cullenect]
+// Cullenect label width (mm); 0 = the longest standard width (42 x n - 6: 36, 78, 120, ...) that fits the edge
+cullenect_width = 0; // [0:1:400]
 // Label card lengths (mm); each slot gets the longest that fits (Q30: 30 and 20)
 card_lengths = [30, 20];
 card_depth = 8;        // [6:0.5:10]
 card_thickness = 0.5;  // [0.3:0.1:1]
 // Divider labels: "col,row,face; ..." (col 0 = leftmost, row 0 = front; face = left/right/front/back divider)
 divider_labels = "";
+// card = a holder for a printed card; cullenect = a socket for a Cullenect click label (cullenect_width applies)
+divider_label_style = "card"; // [card, cullenect]
 
 // Side of the bin the reader stands on; auto = opposite the label edge
 label_text_facing = "auto"; // [auto, front, back, left, right]
@@ -77,7 +83,7 @@ magnets = true;
 dl_debug = false;   // echo divider label holder placements (tests)
 vslot_bottom_lip = 1.2;   // vslot window: 1.2 = frame (side and bottom lips), 0 = rails (side rails only)
 footprint = [footprint_x, footprint_y];
-total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_style == "vslot" ? max(label_height, card_depth + card_thickness + 2.4) : label_height, label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
+total_height = sortimo_bin_height(bin_height, custom_height, sortimo_min_height(label, label_style == "vslot" ? max(label_height, card_depth + card_thickness + 2.4) : shelf_depth(label_style, label_height, stacking_lip, wall_thickness), label_style == "slot" ? card_thickness + 1.1 : 0) + (stacking_lip ? lip_height : 0));
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
 height = stacking_lip ? total_height - lip_height : total_height;
 if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
@@ -91,4 +97,5 @@ else sortimo_bin(footprint, zone_ratios, label_edge = label_edge, magnets = magn
             scoop_radius = scoop_radius, stacking_lip = stacking_lip, lip_height = lip_height,
             label_style = label_style, card_lengths = card_lengths,
             card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels,
-            vslot_bottom_lip = vslot_bottom_lip, wall_thickness = wall_thickness, divider_thickness = divider_thickness);
+            vslot_bottom_lip = vslot_bottom_lip, wall_thickness = wall_thickness, divider_thickness = divider_thickness,
+            cullenect_width = cullenect_width, divider_label_style = divider_label_style);

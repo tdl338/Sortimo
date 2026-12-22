@@ -241,3 +241,44 @@ module _nlabel_card(txt, card, size, text_h, inset, m) {
         _ncube_bot([card.x - 2 * inset, card.y - 2 * inset, 10]);
     }
 }
+
+// Cullenect v2 click-label socket (T127), cutter in the shelf frame: s = socket size [w + 0.3, 11.3] centered at y = yc,
+// floor at zf, open up to ztop; 0.2 mm ribs along both long sides from zf + 0.2 to zf + 0.6 stay solid. From the
+// published Cullenect dimensions (Cullen J Webb, MIT), not its code.
+module _ncullenect(angle, s, yc, zf, ztop) rotate(angle) translate([0, yc, 0]) difference() {
+    translate([0, 0, zf]) linear_extrude(ztop - zf) offset(r = 0.5, $fn = 48) square(s - [1, 1], center = true);
+    for (k = [-1, 1]) translate([-s.x / 2 - 1, k * (s.y / 2 - 0.05) - 0.15, zf + 0.2]) cube([s.x + 2, 0.3, 0.4]);
+}
+
+// Cullenect vertical socket on a divider (T127), canonical frame as divider_card_holder: divider face y = 0, pad toward
+// -y, centered on x = 0, label width w. Pad P = 1.6 mm, top 2 mm under the divider top, 1 mm floor, 45 deg underside.
+// The socket follows the published Cullenect vertical socket (Cullen J Webb, MIT; its dimensions, not its code):
+// from the pad face, 0.4 deep at w + 0.2, then 0.6 at w - 0.2 (the 0.2 mm ribs), then 0.4 at w + 0.6 (0.2 mm wall
+// left to the divider); 11.3 + 1.4 tall at the face with a 45 deg ceiling going in. The label is pressed in flat.
+module _nwedge_box(x, y, z0, t) polyhedron(
+    [[x[0], y[0], z0], [x[1], y[0], z0], [x[1], y[1], z0], [x[0], y[1], z0],
+     [x[0], y[0], t[0]], [x[1], y[0], t[0]], [x[1], y[1], t[1]], [x[0], y[1], t[1]]],
+    [[0, 1, 2, 3], [4, 5, 1, 0], [7, 6, 5, 4], [5, 6, 2, 1], [6, 7, 3, 2], [7, 4, 0, 3]]);
+// The socket negative alone: face at y = 0, going in along +y (1.4 deep), x centered, floor at z = 0.
+module _ncul_vneg(w) {
+    cz = function(d) 12.7 - d;                                          // 45 deg ceiling, d = depth from the face
+    _nwedge_box([-(w + 0.2) / 2, (w + 0.2) / 2], [-0.01, 0.4], 0, [cz(-0.01), cz(0.4)]);
+    _nwedge_box([-(w - 0.2) / 2, (w - 0.2) / 2], [0.39, 1.01], 0, [cz(0.39), cz(1.01)]);
+    _nwedge_box([-(w + 0.6) / 2, (w + 0.6) / 2], [1.0, 1.4], 0, [cz(1.0), cz(1.4)]);
+}
+module divider_cullenect_socket(w, div_top, P = 1.6) {
+    zt = div_top - 2; zs = zt - 14; zb = zs - 1.0;
+    L = w + 3;
+    difference() {
+        union() {
+            translate([-L / 2, -P, zb]) _ncube([L, P + 0.01, zt - zb]);
+            hull() {
+                translate([-L / 2, -P, zb]) _ncube([L, P + 0.01, 0.01]);
+                translate([-L / 2, 0, zb - P]) _ncube([L, 0.02, 0.01]);
+            }
+        }
+        translate([0, -P, zs]) _ncul_vneg(w);
+    }
+}
+module _ncul_holders(holders)
+    for (h = holders) translate([h[0], h[1], 0]) rotate(h[2]) divider_cullenect_socket(h[4], h[3]);

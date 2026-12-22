@@ -18,7 +18,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                    stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
                    label_style = "shelf", card_lengths = [30, 20], card_depth = 8, card_thickness = 0.5,
                    divider_labels = [], anchor = BOT, spin = 0, orient = UP, vslot_bottom_lip = 1.2,
-                   wall_thickness = wall, divider_thickness = wall) {
+                   wall_thickness = wall, divider_thickness = wall, cullenect_width = 0, divider_label_style = "card") {
     // T137: wt = wall thickness. The outer shell and the base never move: the wall grows inward and everything
     // inside follows the cavity. dt = divider thickness. `wall` (1.5) stays where v1.3's fit-tested base
     // geometry uses it: rect0 and the upper bin's base in the stacking lip.
@@ -33,6 +33,33 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     div_top = label ? min(height * divider_height / 100, height - 1) : height * divider_height / 100;
     fp_rot = side == 1 ? footprint : [footprint.y, footprint.x];     // footprint in the shelf's frame
     shelf_y0 = top * fp_rot.y / 2 - wt;                              // back face of the shelf (its frame)
+    // label_style "cullenect" (T127, specs/cullenect-plan.md): a socket for a Cullenect v2 click label (Cullen J Webb,
+    // MIT; built here from its published dimensions) cut into the shelf top. The label is 11 x 1.2 mm and w wide; the
+    // socket is w + 0.3 by 11.3, 1.2 deep, its floor on a 0.2 mm layer, with 0.2 mm ribs along both long sides from
+    // 0.2 to 0.6 above the floor; above that it is open up to the body top (with a lip, the ledge would block the
+    // label). Socket back edge: 0.8 mm in from the inner wall face, or with a lip 3.05 mm in from the outer rim (the
+    // ledge opening, so the upper bin keeps its rest). Width: cullenect_width, or 0 = the longest standard width
+    // (42n - 6) up to the widest the edge takes past its 7 mm corner chamfers; none: WARNING, text shelf.
+    lh = shelf_depth(label_style, label_height, stacking_lip, wt);        // shelf depth (cullenect: 14, 15 with a lip)
+    if (label && lh != label_height) echo(str("Label shelf: ", lh, " mm deep for the Cullenect socket (label_height ", label_height, ")"));
+    want_cul = label && label_style == "cullenect";
+    cul_max = floor(top * fp_rot.x - 2 * wt - 12.6);
+    cul_n = floor((cul_max + 6) / 42);
+    cul_w = cullenect_width > 0 ? cullenect_width : cul_n >= 1 ? 42 * cul_n - 6 : 0;
+    cul_need = cullenect_width > 0 ? cullenect_width : 36;           // narrowest label wanted on this edge
+    cul_fix_wt = floor((top * fp_rot.x - 12.6 - cul_need) / 2 * 10 + 1e-6) / 10;   // thickest wall that still fits it
+    if (want_cul && (cul_w <= 0 || cul_w > cul_max))
+        echo(str("WARNING: no Cullenect label fits the ", label_edge, " edge (max ", cul_max, " mm",
+                 cullenect_width > 0 ? str(", asked ", cullenect_width, " mm") : "", "); using the text shelf; ",
+                 cul_fix_wt >= 1 ? str("use wall <= ", cul_fix_wt, " or ") : "", "use a longer edge (more cells)",
+                 cullenect_width > 0 ? " or a narrower cullenect_width" : ""));
+    cul = want_cul && cul_w > 0 && cul_w <= cul_max;
+    // with a lip, 0.05 short of the ledge opening plane: a socket back face on that plane met the opening's corner
+    // chamfers in a T-junction on 1-cell edges (zero-area triangles, T127 proof)
+    cul_y = (stacking_lip ? top * fp_rot.y / 2 - 3.05 : shelf_y0 - 0.8) - 11.3 / 2;   // socket center (shelf frame)
+    cul_z = floor((height - 2.2) / 0.2 + 1e-6) * 0.2;                // socket floor; keep the 1e-6 (layer rounding)
+    if (cul) echo(str("Cullenect label (", label_edge, " edge): ", cul_w, " x 11 mm",
+                      (cul_w + 6) % 42 == 0 ? str(" (", (cul_w + 6) / 42, "U)") : "", ", socket floor z ", cul_z, ", center ", cul_y, " from the bin center"));
     // label_style "slot" (G-11): the shelf drops by the card frame's thickness and a frame on top holds a card
     // that slides in from the cavity side. The card is the longest of card_lengths that fits the edge (Q30:
     // 30 and 20 mm); on an edge too short for any (half-cell edges) the label falls back to the text shelf.
@@ -45,7 +72,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     slot = want_slot && len(fit_len) > 0;
     card = slot ? [fit_len[0], card_depth, card_thickness] : [0, 0, 0];
     drop = slot ? card.z + 0.3 + 0.8 : 0;                            // pocket (card + 0.3) + 0.8 mm top frame
-    assert(!slot || card.y + 0.3 + 1 <= label_height, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3));
+    assert(!slot || card.y + 0.3 + 1 <= lh, str("card depth ", card.y, " mm needs label_height >= ", card.y + 1.3));
     if (slot) echo(str("Label card (", label_edge, " edge): ", card.x, " x ", card.y, " x ", card.z, " mm"));
     // label_style "vslot" (T123): the card stands upright against the inside of the label wall, in the divider-label
     // holder (pocket card + 0.3, 0.8 mm plate with a window, open at the top, 45 deg underside; native.scad), tilted
@@ -70,10 +97,16 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     // Divider label holders (G-12/G-13): one per entry [col, row, face]; col 0 = leftmost (-X), row 0 = front (-Y),
     // face = the compartment's left/right/front/back side, which must be a divider. Bad entries: WARNING, skipped.
     dl_notch = 12;                                                      // finger notch in the divider behind the card
+    // divider_label_style "cullenect" (T127): a Cullenect vertical socket on a pad instead of the card holder, for the
+    // longest standard label (42n - 6) that fits, or cullenect_width; no finger notch.
+    dcul = divider_label_style == "cullenect";
+    assert(dcul || divider_label_style == "card", str("divider_label_style must be card or cullenect, got ", divider_label_style));
     holders = _divider_holders(footprint, zone_ratios, is_string(divider_labels) ? _parse_divider_labels(divider_labels) : divider_labels,
-                               lens, card_depth, card_thickness, div_top, label ? label_edge : "", label_height,
-                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt);
-    for (h = holders) echo(str("Divider label card ", h[5], ": ", h[4], " x ", card_depth, " x ", card_thickness, " mm"));
+                               dcul ? (cullenect_width > 0 ? [cullenect_width] : [for (n = [9 : -1 : 1]) 42 * n - 6]) : lens,
+                               card_depth, card_thickness, div_top, label ? label_edge : "", lh,
+                               scoops, scoop_radius, stacking_lip, wt = wt, dt = dt, cul = dcul);
+    for (h = holders) echo(dcul ? str("Divider Cullenect label ", h[5], ": ", h[4], " x 11 mm")
+                                : str("Divider label card ", h[5], ": ", h[4], " x ", card_depth, " x ", card_thickness, " mm"));
     if (dl_debug) for (h = holders) echo(str("DLH ", h));
     opposite = [["back", "front"], ["front", "back"], ["left", "right"], ["right", "left"]];
     text_spin = label_text_facing == "auto" || label_text_facing == opposite[search([label_edge], opposite)[0]][1] ? 0
@@ -92,7 +125,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect4 = rect([top * footprint.x - taper - 2 * wt, top * footprint.y - taper - 2 * wt], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
     scoop_rs = [for (e = scoops) min(scoop_radius, height - bin_floor - 2 - (label && e == label_edge
-                ? (vslot ? card_depth + card_thickness + 3.4 : label_height + 1 + drop) : 0))];
+                ? (vslot ? card_depth + card_thickness + 3.4 : lh + 1 + drop) : 0))];
     // Scoops of one radius are built together, each corner's chamfer piece once (T166).
     module _scoops() {
         for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] < 3)
@@ -134,7 +167,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 }
                 else if (slot && len(scoops) > 0) difference() {
                     _scoops();
-                    _nbox(edge_angle, [-card.x / 2 - 0.31, shelf_y0 - label_height - 1.01, height - 1 - drop - 0.01], [card.x + 0.62, card.y + 1.32, drop + 1.02]);
+                    _nbox(edge_angle, [-card.x / 2 - 0.31, shelf_y0 - lh - 1.01, height - 1 - drop - 0.01], [card.x + 0.62, card.y + 1.32, drop + 1.02]);
                 }
                 else _scoops();
                 // Part colors for the planner's OFF preview (T161): dividers and divider label holders red; label
@@ -144,14 +177,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 color([1, 0, 0]) difference() {
                     dividers(footprint, zone_ratios, div_top, wt = wt, dt = dt);
-                    if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - label_height, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
-                    _nnotches(holders, dl_notch, dt);
+                    if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - lh, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
+                    if (!dcul) _nnotches(holders, dl_notch, dt);
                     // vslot: in the holder's span, dividers end at the frame's face from its floor up (merged below).
                     if (vslot) _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2, -vT, vzp - 1], [vcard.x + 3, vT + 1, card_depth + 10]);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
                 if (len(holders) > 0) color([1, 0, 0]) intersection() {
-                    _nholders(holders, card_depth, card_thickness);
+                    if (dcul) _ncul_holders(holders); else _nholders(holders, card_depth, card_thickness);
                     let(cav = skin([rect(_cavity_at(footprint, bin_floor, wt), chamfer = 7), rect(_cavity_at(footprint, height, wt), chamfer = 7)],
                                    z = [bin_floor, height], slices = 0))
                         polyhedron(cav[0], cav[1], convexity = 2);
@@ -164,7 +197,7 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     }
                     let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
                         ds  = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor, wt)[side], dt))
-                    for (d = ds) if (sgn * d + dt / 2 > shelf_y0 - label_height)
+                    for (d = ds) if (sgn * d + dt / 2 > shelf_y0 - lh)
                         echo(str("WARNING: divider at ", d, " mm stands in front of the ", label_edge, " label card"));
                 }
                 if (label && !vslot) {
@@ -172,9 +205,9 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
                     intersection() {
                         _nlabel(edge_angle, [[0, top * fp_rot.y / 2, height], [0, 0, -(1 + drop)], [0, -wt, 0]],
-                                _label_shelf_data(fp_rot, label_height, wt),
-                                [!slot, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
-                                slot, [fp_rot, shelf_y0 - label_height, height - 1 - drop, card, drop, top]);
+                                _label_shelf_data(fp_rot, lh, wt),
+                                [!slot && !cul, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
+                                slot, [fp_rot, shelf_y0 - lh, height - 1 - drop, card, drop, top]);
                         // With a lip, the clip is the cavity grown by wt / 2 per side, as for the dividers and scoops:
                         // the shelf's ends stop inside the wall, so no shelf face lies on the outer face. Clipped at the
                         // outer face, the union left zero-volume fins or flaps there at some sizes (T152).
@@ -187,13 +220,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone.
                     let(sgn = (label_edge == "back" || label_edge == "right") ? 1 : -1,
                         ds  = _divider_centers(zone_ratios[side], _cavity_at(footprint, bin_floor, wt)[side], dt))
-                    for (d = ds) if (sgn * d + dt / 2 > shelf_y0 - label_height)
+                    for (d = ds) if (sgn * d + dt / 2 > shelf_y0 - lh)
                         echo(str("WARNING: divider at ", d, " mm sits under the ", label_edge, " label shelf"));
                 }
             }
             // Half cells are always on +X / +Y (as v1.3); half bins are rotated to fit (G-02).
             base_cutout(footprint, spacing = grid_spacing, groove = 2.25);
             if (magnets) magnet_holes(footprint);
+            if (cul) _ncullenect(edge_angle, [cul_w + 0.3, 11.3], cul_y, cul_z, height + 0.5);
         }
     if (anchor == BOT && spin == 0 && orient == UP && $children == 0) _body();
     else attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
@@ -320,13 +354,15 @@ function _parse_divider_labels(s) =
 
 // Validated holders [x, y, angle, div_top, card length, entry]: each gets the longest card in `lens` (sorted
 // longest first) that fits its clear span and clears the finger scoops; WARNING and skip when none fits.
+// cul (T127): Cullenect sockets instead of card holders; lens are then label widths, and the body is the socket pad
+// (1.6 mm off the divider, top 2 mm under the divider top, socket floor 14 mm under that, 1 mm floor, 45 deg underside).
 function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_edge, label_h, scoops, scoop_r, lip_on = false, quiet = false,
-                          wt = wall, dt = wall) =
+                          wt = wall, dt = wall, cul = false) =
     let(c0 = _cavity_at(footprint, bin_floor, wt),
         dx = _divider_centers(zr[0], c0.x, dt), dy = _divider_centers(zr[1], c0.y, dt),
         nx = len(dx) + 1, ny = len(dy) + 1,
-        T = ct + 0.3 + 0.8,
-        zbot = div_top - cd - 0.3 - 1.0 - T,                          // lowest point (bottom of the 45 deg chamfer)
+        T = cul ? 1.6 : ct + 0.3 + 0.8,
+        zbot = cul ? div_top - 2 - 14 - 1.0 - T : div_top - cd - 0.3 - 1.0 - T,   // lowest point (bottom of the 45 deg chamfer)
         cz = _cavity_at(footprint, max(bin_floor, zbot), wt),          // the cavity widens upward, so this is the tightest
         // end margin at an outer wall: 0.2 mm, plus however far the lip's ledge reaches past the holder's 1.2 mm solid
         // end wall into the pocket at the holder's top. The ledge stands ledge_w = 3 - wt past the inner wall at
@@ -349,12 +385,12 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
         hi1 = min(hi0, xd ? (label_edge == "back" ? strip_y : 1e9) : (label_edge == "right" ? strip_x : 1e9)),
         // Two holders in one compartment corner: the left/right one yields at the crossing divider, so its body ends
         // 0.2 mm short of the back/front holder's card (0.15 .. 0.15 + ct off that face). Only a placed partner counts.
-        yv = 0.15 + ct + 0.2,
+        yv = cul ? T + 0.2 : 0.15 + ct + 0.2,
         has = function(q) len([for (k = entries) if (k == q) 1]) > 0,
         pf = xd && j > 0 && has([i, j, "front"]) ? _divider_holders(footprint, zr, [[i, j, "front"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul) : [],
         pb = xd && j < ny - 1 && has([i, j, "back"]) ? _divider_holders(footprint, zr, [[i, j, "back"]], lens, cd, ct, div_top,
-                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt) : [],
+                 label_edge, label_h, scoops, scoop_r, lip_on, true, wt, dt, cul) : [],
         lo = lo1 + (len(pf) > 0 ? yv : 0), hi = hi1 - (len(pb) > 0 ? yv : 0),
         partner = len(pf) > 0 ? " front" : len(pb) > 0 ? " back" : "",
         mid = (lo + hi) / 2,
@@ -370,10 +406,11 @@ function _divider_holders(footprint, zr, entries, lens, cd, ct, div_top, label_e
         why = is_undef(i) ? str("can't read \"", f, "\" (use col,row,face)")
             : !ok_idx ? str("no compartment [", i, ", ", j, "] (", nx, " x ", ny, ")")
             : !v ? str("compartment [", i, ", ", j, "] has no divider on its ", f, " side")
-            : zbot < bin_floor + 1 ? str("divider too low for a ", cd, " mm card (needs a ", bin_floor + 1 + cd + 0.3 + 1 + T, " mm divider top)")
+            : zbot < bin_floor + 1 ? (cul ? str("divider too low for a Cullenect socket (needs a ", bin_floor + 1 + 2 + 14 + 1 + T, " mm divider top)")
+                                          : str("divider too low for a ", cd, " mm card (needs a ", bin_floor + 1 + cd + 0.3 + 1 + T, " mm divider top)"))
             : len(span_ok) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side has ", round((hi - lo) * 10) / 10,
                                    " mm clear", partner == "" ? "" : str(" (", yv, " mm left for the", partner, " holder in the same corner)"),
-                                   "; the shortest card (", min(lens), " mm) needs ", min(lens) + 3, " mm")
+                                   "; the shortest ", cul ? "label" : "card", " (", min(lens), " mm) needs ", min(lens) + 3, " mm", cul ? "; needs a wider compartment" : "")
             : len(fits) == 0 ? str("compartment [", i, ", ", j, "] ", f, " side: a finger scoop rises above the holder's bottom (z ",
                                    round(zbot * 10) / 10, "); raise the dividers or drop the scoop")
             : "",
