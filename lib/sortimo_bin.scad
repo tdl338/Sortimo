@@ -131,7 +131,8 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] < 3)
             echo(str("WARNING: no room for a scoop on the ", scoops[i], " wall (radius ", scoop_rs[i], " mm)"));
         rs = [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] >= 3 && len([for (j = [0 : 1 : i - 1]) if (scoop_rs[j] == scoop_rs[i]) j]) == 0) scoop_rs[i]];
-        for (r = rs) scoop_group(footprint, [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] == r) scoops[i]], r, wt = wt);
+        for (r = rs) scoop_group(footprint, [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] == r) scoops[i]], r, wt = wt,
+                                 others = [for (i = [0 : 1 : len(scoops) - 1]) if (scoop_rs[i] >= 3 && scoop_rs[i] != r) [scoops[i], scoop_rs[i]]]);
     }
     // T34: default calls (anchor BOT, spin 0, orient UP, no children) skip attachable(): attachable(BOT) then
     // down(height / 2) is the identity, and attachable() costs about 10 nesting levels (see native.scad).
@@ -311,16 +312,23 @@ function _side_edges(e) = e == "back" ? ["right", "left"] : e == "front" ? ["lef
 // stays inside the wall at the chamfered corners.
 // Scoops of radius r on the edges es, one clip, each corner's chamfer piece once (T166). A corner gets a piece when
 // one of its two walls is in es: back/front at y = +/-, left/right at x = -/+.
-module scoop_group(footprint, es, r, $fn = 96, wt = wall) {
+module scoop_group(footprint, es, r, $fn = 96, wt = wall, others = []) {
     c0 = _cavity_at(footprint, bin_floor, wt);
     c1 = _cavity_at(footprint, bin_floor + r, wt);
     has = function(e) len([for (x = es) if (x == e) x]) > 0;
-    corners = [for (sx = [1, -1], sy = [1, -1])
-        if (has(sy > 0 ? "back" : "front") || has(sx > 0 ? "right" : "left")) [sx, sy]];
+    // others: [edge, radius] of the scoops in the other radius groups. A corner shared with a larger scoop gets only
+    // that scoop's chamfer piece: the larger fillet contains the smaller one, and the two pieces meeting on the floor
+    // left zero-area triangles at wall 1.0 (T175).
+    bigger = function(e) len([for (o = others) if (o[0] == e && o[1] > r) 1]) > 0;
+    corners = [for (sx = [1, -1], sy = [1, -1]) let(ey = sy > 0 ? "back" : "front", ex = sx > 0 ? "right" : "left")
+        if ((has(ey) || has(ex)) && !bigger(ey) && !bigger(ex)) [sx, sy]];
     _nscoop_group(c0, [for (e = es) (e == "back" || e == "front") ? c0 : [c0.y, c0.x]], [for (e = es) _edge_angle(e)], r,
                   skin([rect(c0 + [wt, wt], chamfer = 7), rect(c1 + [wt, wt], chamfer = 7)],
                        z = [bin_floor - 0.01, bin_floor + r], slices = 0), wt, bin_floor, corners,
-                  leans = [for (e = es) let(sd = _side_edges(e)) [!has(sd[0]), !has(sd[1])]]);
+                  // A scoop drops its side-wall lean pieces only when both of its side walls have a scoop in this group
+                  // (T171). Dropping only the one next to a scooped side left zero-area floor triangles at wall 1.0 with
+                  // three scoops, or with the fourth in another radius group (T175).
+                  leans = [for (e = es) let(sd = _side_edges(e)) has(sd[0]) && has(sd[1]) ? [false, false] : [true, true]]);
 }
 
 module scoop(footprint, e, r, $fn = 96, wt = wall) {

@@ -121,7 +121,7 @@ module _nscoop_body(fr, r, angle, wall, bin_floor, ch = 7, lean = [true, true])
         }
         for (m = [0, 1]) mirror([m, 0, 0]) translate([fr.x / 2, fr.y / 2 - ch, bin_floor + r]) {
             rotate(270) scale(r / 64) rotate_extrude(angle = -48.75) _nfill2d(r, 0);
-            // T171: no lean piece where the side wall has its own scoop in this group (its body fills there)
+            // T171/T175: no lean pieces when both side walls have a scoop in this group (their bodies fill there)
             if (lean[m]) rotate(270) mirror([0, 1, 0]) rotate([90, 0, 0]) scale([r / 64, r / 64, 1]) linear_extrude(2 * wall) _nfill2d(r, 2 * wall);
         }
     }
