@@ -53,6 +53,11 @@ card_thickness = 0.5;  // [0.3:0.1:1]
 divider_labels = "";
 // card = a holder for a printed card; cullenect = a socket for a Cullenect click label (cullenect_width applies)
 divider_label_style = "card"; // [card, cullenect]
+// Labels list (T246): when not empty it replaces label, label_edge, label_style, label_text, divider_labels and
+// divider_label_style. "face,kind[,text]; col,row,face,kind[,text]; ...": face back/front/left/right alone = the whole
+// side; with col,row (col 0 = leftmost, row 0 = front) one compartment face, on an outer wall or a divider.
+// kind: shelf, slot, vslot or cullenect. One label per face; a label that does not fit is refused (WARNING).
+labels = "";
 
 // Side of the bin the reader stands on; auto = opposite the label edge
 label_text_facing = "auto"; // [auto, front, back, left, right]
@@ -83,11 +88,16 @@ magnets = true;
 
 /* [Hidden] */
 probe_faces = false; // also echo PROBE: every face that is not an entry, as if it were added (the label picker)
+probe_labels = false; // also echo LABEL_PROBES: every place x kind that is not an entry, with its own verdict (T246)
+plan_all = false;     // the PLAN with the module's lab_* records too (tests; they hold label texts)
 fit_table = false;   // also echo FIT: card fit per footprint along the label edge (a planner's new-bin defaults)
 vslot_bottom_lip = 1.2;   // vslot window: 1.2 = frame (side and bottom lips), 0 = rails (side rails only)
 footprint = [footprint_x, footprint_y];
-total_height = sortimo_total_height(bin_height, custom_height, label, label_style, label_height, card_depth, card_thickness,
-                                    stacking_lip, lip_height, wall_thickness);
+total_height = len(_lab_parse(labels)) > 0
+    ? sortimo_total_height_labels(bin_height, custom_height, labels, card_depth, card_thickness, stacking_lip, lip_height,
+                                  wall_thickness)
+    : sortimo_total_height(bin_height, custom_height, label, label_style, label_height, card_depth, card_thickness,
+                           stacking_lip, lip_height, wall_thickness);
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)
 height = stacking_lip ? total_height - lip_height : total_height;
 if (stacking_lip) echo(str("Stacking lip: body ", height, " + lip ", lip_height, " = ", total_height, " mm"));
@@ -100,11 +110,14 @@ P = sortimo_bin_plan(footprint, zone_ratios, label_edge = label_edge,
             label_style = label_style, card_lengths = card_lengths,
             card_depth = card_depth, card_thickness = card_thickness, divider_labels = divider_labels,
             wall_thickness = wall_thickness, divider_thickness = divider_thickness,
-            cullenect_width = cullenect_width, divider_label_style = divider_label_style, probe = probe_faces);
+            cullenect_width = cullenect_width, divider_label_style = divider_label_style, probe = probe_faces,
+            labels = labels, label_text_facing = label_text_facing, probe_labels = probe_labels);
 for (m = _pv(P, "messages")) echo(m);
-echo(PLAN = sortimo_plan_echo(P));
+echo(PLAN = plan_all ? sortimo_plan_echo_all(P) : sortimo_plan_echo(P));
 if (probe_faces) echo(PROBE = _pv(P, "probes"));
-_text_spin = sortimo_text_spin(label_edge, label_text_facing);   // the bin's text facing check (lib/sortimo_bin.scad)
+if (probe_labels) echo(LABEL_PROBES = _pv(P, "label_probes"));
+// the bin's text facing check (lib/sortimo_bin.scad); a labels list reads an unsuited facing as auto (T246)
+_text_spin = _pv(P, "labels_on") ? 0 : sortimo_text_spin(label_edge, label_text_facing);
 // The edge length is the only footprint the card fit reads (the shelf and the vslot run along the label edge).
 if (fit_table) echo(FIT = [for (l = [0.5 : 0.5 : 8])
     let(along = label_edge == "back" || label_edge == "front",

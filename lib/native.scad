@@ -213,25 +213,51 @@ module _nvslot_box(angle, m, p, s) rotate(angle) multmatrix(m) translate(p) _ncu
 
 // Card frame on the shelf top (shelf frame: label edge at +Y). Pocket open toward the cavity (-Y), window above
 // with 1.2 mm lips on the sides and back. rim = the bin's top outer size per unit (dimensions.scad `top`).
-module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2, rim = top) {
+// ax: the card's center along the edge (T246: a label that yields at a corner; 0 as before).
+module card_frame(fp_rot, y_front, z0, card, t, lip = 1.2, rim = top, ax = 0) {
     difference() {
         translate([-rim * fp_rot.x / 2, y_front, z0]) _ncube([rim * fp_rot.x, rim * fp_rot.y / 2 - y_front, t]);
-        translate([-card.x / 2 - 0.3, y_front - 1, z0 - 0.01]) _ncube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
-        translate([-card.x / 2 + lip, y_front - 1, z0]) _ncube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
+        translate([-card.x / 2 - 0.3 + ax, y_front - 1, z0 - 0.01]) _ncube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
+        translate([-card.x / 2 + lip + ax, y_front - 1, z0]) _ncube([card.x - 2 * lip, card.y - lip + 1, t + 1]);
     }
 }
 
 // Label shelf (prismoid data p, anchored TOP + BACK) with its text on the top face, plus the card frame (slot).
 // moves: the three translations that place the shelf; tx = [show, text, size, text matrix, spin];
-// frame = card_frame() arguments [fp_rot, y_front, z0, card, t, rim].
-module _nlabel(angle, moves, p, tx, slot, frame)
+// frame = card_frame() arguments [fp_rot, y_front, z0, card, t, rim]. T246: ax = the card's center along the edge,
+// tsh = the text's (a label that yields at a corner); 0 as before (p[3] is used as is then: it may hold a -0).
+module _nlabel(angle, moves, p, tx, slot, frame, ax = 0, tsh = 0)
     rotate(angle) {
         translate(moves[0]) translate(moves[1]) translate(moves[2]) multmatrix(p[1]) {
             color([0, 1, 0]) translate([0, 0, -p[2] / 2]) polyhedron(p[0][0], p[0][1], convexity = 4);
-            if (tx[0]) translate(p[3]) rotate(tx[4]) color("blue") _ntext(tx[1], 0.6, tx[2], tx[3]);
+            if (tx[0]) translate(tsh == 0 ? p[3] : p[3] + [tsh, 0, 0]) rotate(tx[4]) color("blue") _ntext(tx[1], 0.6, tx[2], tx[3]);
         }
-        if (slot) color([0, 1, 0]) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4], rim = frame[5]);
+        if (slot) color([0, 1, 0]) card_frame(frame[0], frame[1], frame[2], frame[3], frame[4], rim = frame[5], ax = ax);
     }
+
+// T246: a shelf (text) or a card frame (slot) on one compartment face, in the face frame (rotate(angle): the face at +y
+// = y0, the shelf lh deep toward -y, along the face x from s[0] to s[1]). Top at z0, 45 deg underside down to the face;
+// yb = its back, past the face so it fuses (into the divider; into the outer wall, clipped there by the caller).
+// slot: the card frame on top (drop thick, as card_frame(): pocket open toward -y, window with 1.2 mm lips), centered
+// at cx. tx = [show, text, size, text matrix, spin], centered at tc and cut at the shelf's ends.
+module _nface_label(slot, angle, s, y0, yb, lh, z0, drop, card, cx, tx, tc)
+    rotate(angle) {
+        yf = y0 - lh;
+        // a slot's frame and shelf are one profile: a frame box resting on the shelf leaves two touching faces, which the
+        // union can keep as a zero-thickness sliver (non-manifold edges in the STL)
+        if (slot) color([0, 1, 0]) difference() {
+            _nface_prism(s, [[yb, z0 + drop], [yf, z0 + drop], [yf, z0], [yb, z0 - (yb - yf)]]);
+            translate([cx - card.x / 2 - 0.3, yf - 1, z0 - 0.01]) _ncube([card.x + 0.6, card.y + 0.3 + 1, card.z + 0.3 + 0.01]);
+            translate([cx - card.x / 2 + 1.2, yf - 1, z0]) _ncube([card.x - 2.4, card.y - 1.2 + 1, drop + 1]);
+        }
+        else color([0, 1, 0]) _nface_prism(s, [[yb, z0], [yf, z0], [yb, z0 - (yb - yf)]]);
+        if (tx[0] && len(tx[1]) > 0) color("blue") intersection() {
+            translate([tc, yf + lh / 2, z0]) rotate(tx[4]) _ntext(tx[1], 0.6, tx[2], tx[3]);
+            translate([s[0], yf, z0 - 1]) _ncube([s[1] - s[0], lh, 2]);
+        }
+    }
+// the profile pr (points [y, z]) along the face from x = s[0] to s[1]
+module _nface_prism(s, pr) translate([s[0], 0, 0]) rotate([90, 0, 90]) linear_extrude(s[1] - s[0]) polygon(pr);
 
 // Printable label card (G-15); text matrix m from sortimo_bin.scad.
 module _nlabel_card(txt, card, size, text_h, inset, m) {
@@ -245,7 +271,7 @@ module _nlabel_card(txt, card, size, text_h, inset, m) {
 // Cullenect v2 click-label socket (T127), cutter in the shelf frame: s = socket size [w + 0.3, 11.3] centered at y = yc,
 // floor at zf, open up to ztop; 0.2 mm ribs along both long sides from zf + 0.2 to zf + 0.6 stay solid. From the
 // published Cullenect dimensions (Cullen J Webb, MIT), not its code.
-module _ncullenect(angle, s, yc, zf, ztop) rotate(angle) translate([0, yc, 0]) difference() {
+module _ncullenect(angle, s, yc, zf, ztop, ax = 0) rotate(angle) translate([ax, yc, 0]) difference() {
     translate([0, 0, zf]) linear_extrude(ztop - zf) offset(r = 0.5, $fn = 48) square(s - [1, 1], center = true);
     for (k = [-1, 1]) translate([-s.x / 2 - 1, k * (s.y / 2 - 0.05) - 0.15, zf + 0.2]) cube([s.x + 2, 0.3, 0.4]);
 }

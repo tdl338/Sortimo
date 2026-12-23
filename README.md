@@ -31,7 +31,10 @@ https://github.com/BelfrySCAD/BOSL2), so the rules entry runs without BOSL2.
 
 - **`sortimo_bin_v*.scad`** — entry files for bin generation (Customizer + render).
 - **`sortimo_rules.scad`** — rules only, no geometry and no BOSL2: echoes the bin's messages and `PLAN = [...]`
-  (heights, label and divider decisions); `probe_faces = true` also echoes `PROBE = [...]` for every free divider face.
+  (heights, label and divider decisions); `probe_faces = true` also echoes `PROBE = [...]` for every free divider face,
+  and `probe_labels = true` echoes `LABEL_PROBES = [...]`: every label place x kind that is not in `labels`, with its
+  own verdict. `labels` (both entry files) lists labels of four kinds (shelf, slot, vslot, cullenect) on any outer wall
+  or compartment face.
 - **`lib/`** — shared dimensions and bin modules (users normally do not edit these).
 - **`drug-box/`** — paramedic drug box inserts and accessories.
 

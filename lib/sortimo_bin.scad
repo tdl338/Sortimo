@@ -17,14 +17,15 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                    stacking_lip = false, lip_height = 2.5, lip_clearance = 0.25,
                    label_style = "shelf", card_lengths = [30, 20], card_depth = 8, card_thickness = 0.5,
                    divider_labels = [], anchor = BOT, spin = 0, orient = UP, vslot_bottom_lip = 1.2,
-                   wall_thickness = wall, divider_thickness = wall, cullenect_width = 0, divider_label_style = "card") {
+                   wall_thickness = wall, divider_thickness = wall, cullenect_width = 0, divider_label_style = "card",
+                   labels = []) {
     // T137: wt = wall thickness. The outer shell and the base never move: the wall grows inward and everything
     // inside follows the cavity. dt = divider thickness. `wall` (1.5) stays where v1.3's fit-tested base
     // geometry uses it: rect0 and the upper bin's base in the stacking lip.
     // T216: the decisions come from sortimo_bin_plan (lib/rules.scad); sortimo_rules.scad echoes the same plan.
     P = sortimo_bin_plan(footprint, zone_ratios, label_edge, scoops, scoop_radius, stacking_lip, lip_height, label_style,
                          card_lengths, card_depth, card_thickness, divider_labels, wall_thickness, divider_thickness,
-                         cullenect_width, divider_label_style);
+                         cullenect_width, divider_label_style, labels = labels, label_text_facing = label_text_facing);
     wt = _pv(P, "wt");
     dt = _pv(P, "dt");
     edge_angle = _pv(P, "edge_angle");
@@ -76,10 +77,28 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     msg_vslot = _pv(P, "msg_vslot");
     msg_shelf = _pv(P, "msg_shelf");
     messages = _pv(P, "messages");
+    // T246: what is built, as lists (lib/rules.scad fills them from `labels`, or from the old params as before).
+    // LS: whole-side labels (keyed records); WV vslot ones, WL the ones with a shelf (shelf, slot, cullenect),
+    // WU Cullenect, WSC the ones whose box keeps the scoops clear. hc / hu: card / Cullenect holders on dividers;
+    // ol: [holder, Cullenect?] on outer walls; LF: shelves and slots on compartment faces; tops2: divider tops [x, y].
+    LS = _pv(P, "lab_side");
+    WV = [for (w = LS) if (_pv(w, "kind") == "vslot") w];
+    WL = [for (w = LS) if (_pv(w, "kind") != "vslot") w];
+    WU = [for (w = LS) if (_pv(w, "kind") == "cullenect") w];
+    WSC = [for (w = LS) if (_pv(w, "kind") == "vslot" || _pv(w, "kind") == "slot") w];
+    anyv = len(WV) > 0;
+    hc = _pv(P, "lab_hc");
+    hu = _pv(P, "lab_hu");
+    ol = _pv(P, "lab_ol");
+    LF = _pv(P, "lab_face");
+    tops2 = _pv(P, "div_tops2");
+    labels_on = _pv(P, "labels_on");
     for (m = msg_top) echo(m);
     if (plan_echo) echo(PLAN = sortimo_plan_echo(P));
-    // canonical holder (face y = 0, toward -y) -> tilted onto the wall's inner face, pivot at height vR
-    vm = move([0, vcav(vR).y / 2, vR]) * xrot(-atan(taper / 2 / (height - bin_floor))) * move([0, 0, -vR]);
+    // canonical holder (face y = 0, toward -y) -> tilted onto the wall's inner face, pivot at height vR; per
+    // whole-side vslot record w (ax: its center along the wall, 0 unless it yields at a corner)
+    vm = function(w) move([_pv(w, "ax"), _pv(w, "vy") / 2, _pv(w, "vR")]) * xrot(-atan(taper / 2 / (height - bin_floor)))
+                     * move([0, 0, -_pv(w, "vR")]);
     // Divider label holders (G-12/G-13): one per entry [col, row, face]; col 0 = leftmost (-X), row 0 = front (-Y),
     // face = the compartment's left/right/front/back side, which must be a divider. Bad entries: WARNING, skipped.
     dl_notch = 12;   // finger notch in the divider behind the card
@@ -91,13 +110,15 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                       move([along, W / 2, h[3]]) * xrot(o_tilt) * move([0, 0, -h[3]]);
     // With a lip, the ledge overhangs the holder's open top: a drop channel through the ledge over the card's
     // pocket (as vslot), from the pocket floor up, cavity side of the wall plane only (never the outer face).
-    module _o_channels() for (h = oholders) rotate(h[2]) multmatrix(o_m(h))
-        translate([-(_holder_channel(h[4], dcul)) / 2, -(dcul ? 1.6 : card_thickness + 1.1), h[3] - (dcul ? 2 + 14 + 1.5 : card_depth + 0.3) - 0.01])
-            _ncube([_holder_channel(h[4], dcul), dcul ? 1.6 : card_thickness + 1.1, (dcul ? 2 + 14 + 1.5 : card_depth + 0.3) + lip_height + 10]);
+    // ol: [h, u], u = a Cullenect socket.
+    module _o_channels() for (q = ol) rotate(q[0][2]) multmatrix(o_m(q[0]))
+        translate([-(_holder_channel(q[0][4], q[1])) / 2, -(q[1] ? 1.6 : card_thickness + 1.1), q[0][3] - (q[1] ? 2 + 14 + 1.5 : card_depth + 0.3) - 0.01])
+            _ncube([_holder_channel(q[0][4], q[1]), q[1] ? 1.6 : card_thickness + 1.1, (q[1] ? 2 + 14 + 1.5 : card_depth + 0.3) + lip_height + 10]);
     for (m = msg_channels) echo(m);
     for (m = msg_cards) echo(m);
     if (dl_debug) for (h = holders) echo(str("DLH ", h));
-    text_spin = sortimo_text_spin(label_edge, label_text_facing);   // T218: lib/rules.scad (LIMITS reads the same rule)
+    // T218: lib/rules.scad (LIMITS reads the same rule). With a labels list, each label record carries its own spin.
+    text_spin = labels_on ? 0 : sortimo_text_spin(label_edge, label_text_facing);
     rect0 = rect([top * footprint.x - taper - wall, top * footprint.y - taper - wall], chamfer = 7);
     rect1 = rect([top * footprint.x - taper, top * footprint.y - taper], chamfer = 7);
     rect2 = rect([top * footprint.x, top * footprint.y],  chamfer = 7);
@@ -109,6 +130,9 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
     rect3 = rect([top * footprint.x - 2 * wt, top * footprint.y - 2 * wt], chamfer = 7);
     rect4 = rect([top * footprint.x - taper - 2 * wt, top * footprint.y - taper - 2 * wt], chamfer = 7);
     shell = skin([rect0, rect1, rect2b, rect3, rect4], z = [0, bin_floor, height, height, bin_floor], slices = skin_slices);
+    // The cavity grown by wt / 2 per side (A69 idea 3: built once): clips the outer-wall holders and the label shelves.
+    in_clip = skin([rect(_cavity_at(footprint, bin_floor, wt) + [wt, wt], chamfer = 7),
+                    rect(_cavity_at(footprint, height, wt) + [wt, wt], chamfer = 7)], z = [bin_floor, height], slices = 0);
     // Scoops of one radius are built together, each corner's chamfer piece once (T166).
     module _scoops() {
         for (m = msg_scoops) echo(m);
@@ -123,9 +147,9 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
         // so this equals v1.3's diff()/tag("remove") without BOSL2's multi-pass tag evaluation.
         difference() {
             union() {
-                if (!(stacking_lip && vslot)) polyhedron(shell[0], shell[1], convexity = 2);
-                if (stacking_lip && !vslot && len(oholders) == 0) stacking_lip(footprint, lip_height, lip_clearance, wt = wt);
-                if (stacking_lip && !vslot && len(oholders) > 0) difference() {
+                if (!(stacking_lip && anyv)) polyhedron(shell[0], shell[1], convexity = 2);
+                if (stacking_lip && !anyv && len(ol) == 0) stacking_lip(footprint, lip_height, lip_clearance, wt = wt);
+                if (stacking_lip && !anyv && len(ol) > 0) difference() {
                     stacking_lip(footprint, lip_height, lip_clearance, wt = wt);
                     _o_channels();
                 }
@@ -134,12 +158,13 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // material along the shell/lip seam at some heights; this grouping re-imports cleanly. The lip gets a
                 // drop channel for the card through its ledge (back face = the wall plane): over the card's span the
                 // ledge is open, and the upper bin rests on the rest of the ledge.
-                if (stacking_lip && vslot) union() {
+                if (stacking_lip && anyv) union() {
                     polyhedron(shell[0], shell[1], convexity = 2);
                     difference() {
                         stacking_lip(footprint, lip_height, lip_clearance, wt = wt);
-                        _nvslot_box(edge_angle, vm, [-vcard.x / 2 - 0.3, -vT, vR - 2], [vcard.x + 0.6, vT, lip_height + 10]);
-                        if (len(oholders) > 0) _o_channels();
+                        for (w = WV) _nvslot_box(_pv(w, "angle"), vm(w), [-_pv(w, "vcard").x / 2 - 0.3, -_pv(w, "vT"), _pv(w, "vR") - 2],
+                                                 [_pv(w, "vcard").x + 0.6, _pv(w, "vT"), lip_height + 10]);
+                        if (len(ol) > 0) _o_channels();
                     }
                 }
                 // Finger scoops (G-09): a concave fillet between floor and wall on each listed edge, running through
@@ -149,13 +174,14 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // frame's pocket and window are (the frame is solid around them). A side wall's round end tops out at
                 // height - 2, up to card thickness + 0.1 mm above the pocket floor, and the pocket can span its corner
                 // (e.g. a 32 mm card on a 1-unit edge).
-                if (vslot && len(scoops) > 0) difference() {
+                if (len(WSC) > 0 && len(scoops) > 0) difference() {
                     _scoops();
-                    _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2 - 0.01, -vT - 0.01, vzp - 1], [vcard.x + 3.02, vT + 1.01, vR - vzp + 2]);
-                }
-                else if (slot && len(scoops) > 0) difference() {
-                    _scoops();
-                    _nbox(edge_angle, [-card.x / 2 - 0.31, shelf_y0 - lh - 1.01, height - 1 - drop - 0.01], [card.x + 0.62, card.y + 1.32, drop + 1.02]);
+                    for (w = WSC) if (_pv(w, "kind") == "vslot")
+                        _nvslot_box(_pv(w, "angle"), vm(w), [-(_pv(w, "vcard").x + 3) / 2 - 0.01, -_pv(w, "vT") - 0.01, _pv(w, "vzp") - 1],
+                                    [_pv(w, "vcard").x + 3.02, _pv(w, "vT") + 1.01, _pv(w, "vR") - _pv(w, "vzp") + 2]);
+                    else
+                        _nbox(_pv(w, "angle"), [-_pv(w, "card").x / 2 - 0.31 + _pv(w, "ax"), _pv(w, "y0") - _pv(w, "lh") - 1.01, height - 1 - _pv(w, "drop") - 0.01],
+                              [_pv(w, "card").x + 0.62, _pv(w, "card").y + 1.32, _pv(w, "drop") + 1.02]);
                 }
                 else _scoops();
                 // Part colors for the planner's OFF preview (T161): dividers and divider label holders red; label
@@ -164,60 +190,77 @@ module sortimo_bin(footprint, zone_ratios, label_edge = "back", magnets = true, 
                 // and the faces an uncolored cutter makes would otherwise get a color of their own.
                 // Dividers stop at div_top (T27 cap) and, inside the shelf strip, at the shelf's top face.
                 color([1, 0, 0]) difference() {
-                    dividers(footprint, zone_ratios, div_top, wt = wt, dt = dt, tops = [side, div_tops]);
-                    if (label) _nbox(edge_angle, [-top * fp_rot.x, shelf_y0 - lh, height - 1 - drop], [2 * top * fp_rot.x, top * fp_rot.y, 2 + drop]);
-                    if (!dcul) _nnotches(dholders, dl_notch, dt);
+                    dividers(footprint, zone_ratios, div_top, wt = wt, dt = dt, tops2 = tops2);
+                    for (w = LS) _nbox(_pv(w, "angle"), [-top * _pv(w, "fp").x, _pv(w, "y0") - _pv(w, "lh"), height - 1 - _pv(w, "drop")],
+                                       [2 * top * _pv(w, "fp").x, top * _pv(w, "fp").y, 2 + _pv(w, "drop")]);
+                    if (_pv(P, "lab_notch_on")) _nnotches(hc, dl_notch, dt);
                     // vslot: in the holder's span, dividers end at the frame's face from its floor up (merged below).
-                    if (vslot) _nvslot_box(edge_angle, vm, [-(vcard.x + 3) / 2, -vT, vzp - 1], [vcard.x + 3, vT + 1, card_depth + 10]);
+                    for (w = WV) _nvslot_box(_pv(w, "angle"), vm(w), [-(_pv(w, "vcard").x + 3) / 2, -_pv(w, "vT"), _pv(w, "vzp") - 1],
+                                             [_pv(w, "vcard").x + 3, _pv(w, "vT") + 1, card_depth + 10]);
                 }
                 // Divider label holders (G-12/G-13), clipped to the cavity.
-                if (len(dholders) > 0) color([1, 0, 0]) intersection() {
-                    if (dcul) _ncul_holders(dholders); else _nholders(dholders, card_depth, card_thickness);
+                if (len(hc) + len(hu) > 0) color([1, 0, 0]) intersection() {
+                    if (len(hc) == 0) _ncul_holders(hu);
+                    else if (len(hu) == 0) _nholders(hc, card_depth, card_thickness);
+                    else union() { _nholders(hc, card_depth, card_thickness); _ncul_holders(hu); }
                     let(cav = skin([rect(_cavity_at(footprint, bin_floor, wt), chamfer = 7), rect(_cavity_at(footprint, height, wt), chamfer = 7)],
                                    z = [bin_floor, height], slices = 0))
                         polyhedron(cav[0], cav[1], convexity = 2);
                 }
-                if (len(oholders) > 0) color([1, 0, 0]) intersection() {
-                    for (h = oholders) rotate(h[2]) multmatrix(o_m(h))
-                        if (dcul) divider_cullenect_socket(h[4], h[3]); else divider_card_holder([h[4], card_depth, card_thickness], h[3]);
-                    let(clip = skin([rect(_cavity_at(footprint, bin_floor, wt) + [wt, wt], chamfer = 7),
-                                     rect(_cavity_at(footprint, height, wt) + [wt, wt], chamfer = 7)], z = [bin_floor, height], slices = 0))
-                        polyhedron(clip[0], clip[1], convexity = 2);
+                if (len(ol) > 0) color([1, 0, 0]) intersection() {
+                    for (q = ol) rotate(q[0][2]) multmatrix(o_m(q[0]))
+                        if (q[1]) divider_cullenect_socket(q[0][4], q[0][3]); else divider_card_holder([q[0][4], card_depth, card_thickness], q[0][3]);
+                    polyhedron(in_clip[0], in_clip[1], convexity = 2);
                 }
-                if (vslot) {
-                    color([0, 1, 0]) intersection() {
-                        _nvslot(edge_angle, vm, vcard, vR, vslot_bottom_lip);
+                if (anyv) {
+                    for (w = WV) color([0, 1, 0]) intersection() {
+                        _nvslot(_pv(w, "angle"), vm(w), _pv(w, "vcard"), _pv(w, "vR"), vslot_bottom_lip);
                         let(clip = skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
                             polyhedron(clip[0], clip[1], convexity = 2);
                     }
                     for (m = msg_vslot) echo(m);
                 }
-                if (label && !vslot) {
+                if (len(WL) > 0) {
                     // Clip to the outer wall: the shelf top is the full rim width, but 1 mm below the rim the
                     // tapered outer face is already inset (about 0.08 mm per side at 20 mm height).
-                    intersection() {
-                        _nlabel(edge_angle, [[0, top * fp_rot.y / 2, height], [0, 0, -(1 + drop)], [0, -wt, 0]],
-                                _label_shelf_data(fp_rot, lh, wt),
-                                [!slot && !cul, label_text, text_size * 0.72, _text3d_m(0.6, text_size * 0.72), text_spin],
-                                slot, [fp_rot, shelf_y0 - lh, height - 1 - drop, card, drop, top]);
-                        // With a lip, the clip is the cavity grown by wt / 2 per side, as for the dividers and scoops:
-                        // the shelf's ends stop inside the wall, so no shelf face lies on the outer face. Clipped at the
-                        // outer face, the union left zero-volume fins or flaps there at some sizes (T152).
-                        let(clip = true ? skin([rect(_cavity_at(footprint, bin_floor, wt) + [wt, wt], chamfer = 7),
-                                                        rect(_cavity_at(footprint, height, wt) + [wt, wt], chamfer = 7)],
-                                                       z = [bin_floor, height], slices = 0)
-                                                : skin([rect1, rect2], z = [bin_floor, total_h], slices = 0))
-                            polyhedron(clip[0], clip[1], convexity = 2);
+                    // With a lip, the clip is the cavity grown by wt / 2 per side, as for the dividers and scoops:
+                    // the shelf's ends stop inside the wall, so no shelf face lies on the outer face. Clipped at the
+                    // outer face, the union left zero-volume fins or flaps there at some sizes (T152).
+                    // A record's cuts: boxes [angle, corner, size] that end a shelf at a corner it yields (labels list).
+                    for (w = WL) intersection() {
+                        let(fp = _pv(w, "fp"), drop = _pv(w, "drop"), lh = _pv(w, "lh"), ts = _pv(w, "spin"))
+                        if (len(_pv(w, "cuts")) == 0)
+                            _nlabel(_pv(w, "angle"), [[0, top * fp.y / 2, height], [0, 0, -(1 + drop)], [0, -wt, 0]],
+                                    _label_shelf_data(fp, lh, wt),
+                                    [_pv(w, "show"), _pv(w, "text"), text_size * 0.72, _text3d_m(0.6, text_size * 0.72), is_undef(ts) ? text_spin : ts],
+                                    _pv(w, "kind") == "slot", [fp, _pv(w, "y0") - lh, height - 1 - drop, _pv(w, "card"), drop, top],
+                                    _pv(w, "ax"), _pv(w, "tx"));
+                        else difference() {
+                            _nlabel(_pv(w, "angle"), [[0, top * fp.y / 2, height], [0, 0, -(1 + drop)], [0, -wt, 0]],
+                                    _label_shelf_data(fp, lh, wt),
+                                    [_pv(w, "show"), _pv(w, "text"), text_size * 0.72, _text3d_m(0.6, text_size * 0.72), ts],
+                                    _pv(w, "kind") == "slot", [fp, _pv(w, "y0") - lh, height - 1 - drop, _pv(w, "card"), drop, top],
+                                    _pv(w, "ax"), _pv(w, "tx"));
+                            for (c = _pv(w, "cuts")) _nbox(c[0], c[1], c[2]);
+                        }
+                        polyhedron(in_clip[0], in_clip[1], convexity = 2);
                     }
                     // A divider parallel to the label edge that lands under the shelf leaves a sliver zone; it is
                     // lowered to 2 mm under the shelf's underside (T179, div_tops).
                     for (m = msg_shelf) echo(m);
                 }
+                // T246: shelves and card frames on compartment faces (labels list), clipped like the side shelves
+                for (r = LF) intersection() {
+                    _nface_label(_pv(r, "kind") == "slot", _pv(r, "angle"), _pv(r, "s"), _pv(r, "y0"), _pv(r, "yb"), _pv(r, "lh"),
+                                 _pv(r, "z0"), _pv(r, "drop"), _pv(r, "card"), _pv(r, "cx"),
+                                 [_pv(r, "show"), _pv(r, "text"), text_size * 0.72, _text3d_m(0.6, text_size * 0.72), 0], _pv(r, "tc"));
+                    polyhedron(in_clip[0], in_clip[1], convexity = 2);
+                }
             }
             // Half cells are always on +X / +Y (as v1.3); half bins are rotated to fit (G-02).
             base_cutout(footprint, spacing = grid_spacing, groove = 2.25);
             if (magnets) magnet_holes(footprint);
-            if (cul) _ncullenect(edge_angle, [cul_w + 0.3, 11.3], cul_y, cul_z, height + 0.5);
+            for (w = WU) _ncullenect(_pv(w, "angle"), _pv(w, "cul_size"), _pv(w, "cul_y"), _pv(w, "cul_z"), height + 0.5, _pv(w, "ax"));
         }
     if (anchor == BOT && spin == 0 && orient == UP && $children == 0) _body();
     else attachable(anchor, spin, orient, size = [top * footprint.x, top * footprint.y, height]) {
@@ -293,7 +336,8 @@ module scoop(footprint, e, r, $fn = 96, wt = wall) {
 }
 
 // tops = [axis, [top per divider along that axis]] (T179: dividers under the label shelf stop lower); others: height_top.
-module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall, tops = undef) {
+// T246: tops2 = [[top per x divider], [top per y divider]] instead (either axis can have lowered dividers).
+module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall, tops = undef, tops2 = undef) {
     z1 = max(height_top, bin_floor + 1);      // v1.3 errored when divider top was below the floor
     c0 = _cavity_at(footprint, bin_floor, wt);
     c1 = _cavity_at(footprint, z1, wt);
@@ -302,7 +346,8 @@ module dividers(footprint, zone_ratios, height_top, wt = wall, dt = wall, tops =
     clip = skin([rect(c0 + [wt, wt], chamfer = 7), rect(c1 + [wt, wt], chamfer = 7)],
                 z = [bin_floor, z1], slices = 0);
     // a lowered divider (top under height_top): its own top and cavity there
-    low = function(a, k) !is_undef(tops) && tops[0] == a && tops[1][k] < height_top ? max(tops[1][k], bin_floor + 1) : undef;
+    low = function(a, k) !is_undef(tops2) ? (tops2[a][k] < height_top ? max(tops2[a][k], bin_floor + 1) : undef)
+                         : !is_undef(tops) && tops[0] == a && tops[1][k] < height_top ? max(tops[1][k], bin_floor + 1) : undef;
     xs = _divider_centers(zone_ratios[0], c0.x, dt);
     ys = _divider_centers(zone_ratios[1], c0.y, dt);
     _ndividers([for (k = [0 : 1 : len(xs) - 1]) let(zl = low(0, k), c = is_undef(zl) ? c1 : _cavity_at(footprint, zl, wt))
