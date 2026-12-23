@@ -34,8 +34,10 @@ https://github.com/BelfrySCAD/BOSL2), so the rules entry runs without BOSL2.
   (heights, label and divider decisions); `probe_faces = true` also echoes `PROBE = [...]` for every free divider face,
   and `probe_labels = true` echoes `LABEL_PROBES = [...]`: every label place x kind that is not in `labels`, with its
   own verdict. `labels` (both entry files) lists labels of four kinds (shelf, slot, vslot, cullenect) on any outer wall
-  or compartment face.
+  or compartment face. The PLAN ends with `base_rings` (the base's ring lines, in cells from the bin's -X / -Y edge)
+  and `base_support` (the node line a 0.5-cell side also needs under its half strip), for placing bins on a case floor.
 - **`lib/`** — shared dimensions and bin modules (users normally do not edit these).
+- **`tests/base_rings_check.py`** — renders `base_cutout` for every footprint and fails if `base_rings` disagrees.
 - **`drug-box/`** — paramedic drug box inserts and accessories.
 
 ## Change Log

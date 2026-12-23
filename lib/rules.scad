@@ -768,7 +768,9 @@ function sortimo_bin_plan(footprint, zone_ratios, label_edge = "back", scoops = 
      ["div_tops2", ov("div_tops2", div_tops2)],
      ["labels", ov("labels", old_rows)],
      ["labels_map", labels_on ? [] : labels_map],
-     ["label_probes", lprobes]];
+     ["label_probes", lprobes],
+     ["base_rings", sortimo_base_rings(footprint)],       // T270: ring lines (cells, built frame; dimensions.scad)
+     ["base_support", sortimo_base_support(footprint)]];  // T270: node lines a one-ring axis also needs
 
 function _pv(plan, name) = plan[search([name], plan)[0]][1];
 // the plan without function values (vcav), for echo(PLAN = ...)

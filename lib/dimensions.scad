@@ -30,6 +30,19 @@ function shelf_depth(label_style, label_height, stacking_lip, wt = wall) =
 
 function footprint_frac(fp) = [fp.x - floor(fp.x + 0.001), fp.y - floor(fp.y + 0.001)];
 
+// T270 (A76): the base's ring lines per axis, in cells from the -X / -Y edge of the bin's cells (half strip on +X / +Y).
+// The same grid and constants as base_cutout (lib/native.scad): floor(size) + 1 rings per axis, `spacing` apart, centered
+// and shifted by -footprint_frac(size) * spacing / 2. tests/base_rings_check.py renders base_cutout and fails if the two
+// ever disagree. E.g. [1.5, 2] -> [[0, 1], [0, 1, 2]]; [0.5, 0.5] -> [[0], [0]].
+function sortimo_base_rings(fp, spacing = grid_spacing) =
+    let(n = [floor(fp.x) + 1, floor(fp.y) + 1], ofs = -footprint_frac(fp) * spacing / 2)
+    [for (a = [0, 1]) [for (i = [0 : n[a] - 1]) ((i - (n[a] - 1) / 2) * spacing + ofs[a] + fp[a] * spacing / 2) / spacing]];
+// T270 (A76): support. An axis with one ring line (0.5 cells) seats on that line alone and stands on the floor's ribs under
+// its half strip, which are there only if the case has a node line one cell beyond the ring on the strip's side. Same
+// frame as sortimo_base_rings; the planner checks these lines against the case's node lines like the ring lines.
+function sortimo_base_support(fp, spacing = grid_spacing) =
+    [for (r = sortimo_base_rings(fp, spacing)) len(r) == 1 ? [r[0] + 1] : []];
+
 // wt: wall thickness (T137; default wall = v1.3's 1.5)
 function bin_floor_plan(fp, wt = wall) = [
     top * fp.x - taper - 2 * wt,
