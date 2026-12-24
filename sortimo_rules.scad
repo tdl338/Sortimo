@@ -57,6 +57,7 @@ divider_label_style = "card"; // [card, cullenect]
 // divider_label_style. "face,kind[,text]; col,row,face,kind[,text]; ...": face back/front/left/right alone = the whole
 // side; with col,row (col 0 = leftmost, row 0 = front) one compartment face, on an outer wall or a divider.
 // kind: shelf, slot, vslot or cullenect. One label per face; a label that does not fit is refused (WARNING).
+// A whole side and the compartment faces on its wall share the faces: the earlier entry keeps them.
 labels = "";
 
 // Side of the bin the reader stands on; auto = opposite the label edge
@@ -95,7 +96,7 @@ vslot_bottom_lip = 1.2;   // vslot window: 1.2 = frame (side and bottom lips), 0
 footprint = [footprint_x, footprint_y];
 total_height = len(_lab_parse(labels)) > 0
     ? sortimo_total_height_labels(bin_height, custom_height, labels, card_depth, card_thickness, stacking_lip, lip_height,
-                                  wall_thickness)
+                                  wall_thickness, [zone_ratios_x, zone_ratios_y])
     : sortimo_total_height(bin_height, custom_height, label, label_style, label_height, card_depth, card_thickness,
                            stacking_lip, lip_height, wall_thickness);
 // Q31: the stacking lip counts inside the chosen height (body = height - lip_height)

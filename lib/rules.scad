@@ -378,11 +378,33 @@ function _lab_face(n, footprint, WP, FP, opp, c0, dx, dy, nx, ny, wt, dt, cd, ct
 // The least total height the whole-side entries need (compartment labels never raise it): for the entries'
 // total_height before the plan (sortimo_total_height_labels). The bin entry calls it before lib/rules.scad's constants
 // are set (sortimo_edges, sortimo_label_kinds), so it and _lab_tok spell the lists out.
-function _lab_min_total(N, cd, ct, lip, lip_height, wt) =
+// nxy = [compartments along x, along y] (_lab_nz): a whole side after a compartment face on its wall is refused (T279)
+// and does not count; undef = every whole-side entry counts (as before T279).
+function _lab_min_total(N, cd, ct, lip, lip_height, wt, nxy = undef) =
+    let(c1 = is_undef(nxy) ? undef : _lab_code1(N, nxy[0], nxy[1]))
     max([sortimo_min_total_height(false, "shelf", label_height, cd, ct, lip, lip_height, wt),
-         for (n = N) if (is_undef(n[0]) && _lab_in(n[2], ["back", "front", "left", "right"])
-                         && _lab_in(n[3], ["shelf", "slot", "vslot", "cullenect"]))
-             _lab_min_th(n[3], cd, ct, lip, lip_height, wt)]);
+         for (q = [0 : 1 : len(N) - 1]) let(n = N[q])
+             if (is_undef(n[0]) && _lab_in(n[2], ["back", "front", "left", "right"])
+                 && _lab_in(n[3], ["shelf", "slot", "vslot", "cullenect"])
+                 && (is_undef(nxy) || is_undef(_lab_face_before(N, c1, n[2], q, nxy[0], nxy[1]))))
+                 _lab_min_th(n[3], cd, ct, lip, lip_height, wt)]);
+
+// T279 pre-checks shared by the engine and _lab_min_total (lists spelled out, as above). Compartments per axis from a
+// zone_ratios spec (as _divider_centers: fewer than 2 zones = 1).
+function _lab_nz(zr) = max(1, len(_as_ratios(zr)));
+// on an outer wall: compartment entry n = [col, row, face, ...] in an nx x ny grid
+function _lab_outer(n, nx, ny) = n[2] == "left" ? n[0] == 0 : n[2] == "right" ? n[0] == nx - 1 : n[2] == "front" ? n[1] == 0 : n[1] == ny - 1;
+// per entry "" or the pre-check code: unreadable, bad_kind, no_compartment
+function _lab_code1(N, nx, ny) =
+    [for (n = N) is_undef(n[2]) || !_lab_in(n[2], ["back", "front", "left", "right"]) ? "unreadable"
+               : !_lab_in(n[3], ["shelf", "slot", "vslot", "cullenect"]) ? "bad_kind"
+               : !is_undef(n[0]) && !(n[0] == floor(n[0]) && n[1] == floor(n[1]) && n[0] >= 0 && n[0] < nx && n[1] >= 0 && n[1] < ny)
+                 ? "no_compartment" : ""];
+// Q87 one label per face, the earlier entry keeps it (T279): the first entry before position pos that passed the
+// pre-checks and is a compartment face on the outer wall f, or undef. A whole side at pos on f is refused if there is one.
+function _lab_face_before(N, c1, f, pos, nx, ny) =
+    let(r = [for (p = [0 : 1 : pos - 1]) if (c1[p] == "" && !is_undef(N[p][0]) && N[p][2] == f && _lab_outer(N[p], nx, ny)) p])
+    len(r) > 0 ? r[0] : undef;
 
 // The labels list (new mode): what sortimo_bin_plan returns in place of the old label keys, as [[name, value], ...].
 // Order: pre-checks, whole sides (back/front, then left/right: corner yield), compartment faces in four phases (back/front
@@ -398,21 +420,26 @@ function _lab_engine(footprint, zone_ratios, N, scoops, scoop_radius, lip, lip_h
         place = function(n) ws(n) ? [n[2]] : [n[0], n[1], n[2]],
         isouter = function(i, j, f) f == "left" ? i == 0 : f == "right" ? i == nx - 1 : f == "front" ? j == 0 : j == ny - 1,
         vert = function(k) k == "vslot" || k == "cullenect",
-        code1 = [for (n = N) is_undef(n[2]) || !_lab_in(n[2], sortimo_edges) ? "unreadable"
-                           : !_lab_in(n[3], sortimo_label_kinds) ? "bad_kind"
-                           : !ws(n) && !(n[0] == floor(n[0]) && n[1] == floor(n[1]) && n[0] >= 0 && n[0] < nx && n[1] >= 0 && n[1] < ny)
-                             ? "no_compartment" : ""],
-        wcand = [for (q = [0 : 1 : nn - 1]) if (code1[q] == "" && ws(N[q])) N[q][2]],
+        code1 = _lab_code1(N, nx, ny),
+        // Q87 one label per face; on an outer wall a whole side and its compartment faces share the faces, and the
+        // earlier entry keeps them (T279): fb(f, pos) = the earlier compartment face on wall f, wb(f, pos) = an earlier
+        // whole side on f that is not itself refused for one
+        fb = function(f, pos) _lab_face_before(N, code1, f, pos, nx, ny),
+        wtk = [for (q = [0 : 1 : nn - 1]) code1[q] == "" && ws(N[q]) ? fb(N[q][2], q) : undef],
+        wcand = [for (q = [0 : 1 : nn - 1]) if (code1[q] == "" && ws(N[q]) && is_undef(wtk[q])) [q, N[q][2]]],
+        wb = function(f, pos) len([for (w = wcand) if (w[1] == f && w[0] < pos) 1]) > 0,
         dup = function(q) len([for (p = [0 : 1 : q - 1]) if (code1[p] == "" && place(N[p]) == place(N[q])) 1]) > 0,
         code2 = [for (q = [0 : 1 : nn - 1]) let(n = N[q])
                     code1[q] != "" ? code1[q]
-                  : dup(q) || (!ws(n) && isouter(n[0], n[1], n[2]) && _lab_in(n[2], wcand)) ? "face_taken" : ""],
+                  : dup(q) || !is_undef(wtk[q]) || (!ws(n) && isouter(n[0], n[1], n[2]) && wb(n[2], q)) ? "face_taken" : ""],
+        wreason = function(p, f) str("compartment [", N[p][0], ", ", N[p][1], "] already has a label on the ", f, " wall (one per face)"),
         reason1 = function(q) let(n = N[q], c = code2[q])
             c == "unreadable" ? str("can't read ", _lab_ename(n[5]), " (use face,kind[,text] or col,row,face,kind[,text])")
           : c == "bad_kind" ? str("kind must be shelf, slot, vslot or cullenect, got ", _lab_safe(n[3]))
           : c == "no_compartment" ? str("no compartment [", n[0], ", ", n[1], "] (", nx, " x ", ny, ")")
           : c == "face_taken" ? (dup(q) ? str(ws(n) ? str("the ", n[2], " side") : str("compartment ", place(n)), " already has a label (one per face)")
-                                        : str("the ", n[2], " wall has a whole-side label"))
+                               : !is_undef(wtk[q]) ? wreason(wtk[q], n[2])
+                               : str("the ", n[2], " wall has a whole-side label"))
           : "",
         // whole sides
         wq = [for (q = [0 : 1 : nn - 1]) if (code2[q] == "" && ws(N[q])) q],
@@ -466,7 +493,7 @@ function _lab_engine(footprint, zone_ratios, N, scoops, scoop_radius, lip, lip_h
                                 [n[5], s[0] == "", s[1], s[0], k, s[6].x, s[6].y, _edge_angle(n[2]), s[7], s[5], true,
                                  s[0] == "" && k == "vslot" && lip ? _pv(w, "vcard").x + 0.6 : 0, s[8], s[4]]
                 : let(s = R[1], g = s[7]) [n[5], s[0] == "", s[1], s[0], k, g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], 0]],
-        mth = _lab_min_total(N, cd, ct, lip, lip_height, wt),
+        mth = _lab_min_total(N, cd, ct, lip, lip_height, wt, [nx, ny]),
         msg_top = concat([for (q = [0 : 1 : nn - 1]) if (!rows[q][1]) str("WARNING: label ", _lab_ename(N[q][5]), " refused: ", rows[q][2])],
                          [for (r = WP) let(w = r[1][2], k = _pv(w, "kind")) if (k != "shelf")
                              k == "cullenect" ? str("Cullenect label ", _lab_ename(N[r[0]][5]), ": ", _pv(w, "cul_w"), " x 11 mm, socket floor z ", _pv(w, "cul_z"))
@@ -491,14 +518,19 @@ function _lab_engine(footprint, zone_ratios, N, scoops, scoop_radius, lip, lip_h
                                 tops2[sidx(e)][k] < div_top ? str(": lowered by ", div_top - tops2[sidx(e)][k], " mm to ", tops2[sidx(e)][k],
                                                                  " mm, 2 mm under the shelf") : "")],
         // probes (probe_labels): every place x kind that is not an entry, as if it replaced the entry on that place; its
-        // own verdict against the placed labels (D14). [entry, ok, reason, code, size, min total height]
+        // own verdict against the placed labels (D14). [entry, ok, reason, code, size, min total height]. T279: the probe
+        // stands at the place's entry (the first that passed the pre-checks) or, with none, after the last entry (pos):
+        // one label per face against the earlier entries, as for an entry
+        pos = function(pl) let(r = [for (q = [0 : 1 : nn - 1]) if (code1[q] == "" && place(N[q]) == pl) q]) len(r) > 0 ? r[0] : nn,
         probes = !probe_labels ? [] : concat(
             [for (e = sortimo_edges, k = sortimo_label_kinds) if (len([for (q = wq) if (N[q][2] == e && N[q][3] == k) 1]) == 0)
-                let(y = ylh(e), s = sd(e, k, "", y[0], y[1])) [[e, k], s[0] == "", s[1], s[0], s[5], s[4]]],
+                let(t = fb(e, pos([e])))
+                !is_undef(t) ? [[e, k], false, wreason(t, e), "face_taken", 0, 0]
+              : let(y = ylh(e), s = sd(e, k, "", y[0], y[1])) [[e, k], s[0] == "", s[1], s[0], s[5], s[4]]],
             [for (i = [0 : 1 : nx - 1], j = [0 : 1 : ny - 1], f = sortimo_edges, k = sortimo_label_kinds)
                 if (len([for (q = fq) if (place(N[q]) == [i, j, f] && N[q][3] == k) 1]) == 0)
                 let(n = [i, j, f, k, "", [i, j, f, k]])
-                isouter(i, j, f) && _lab_in(f, wcand) ? [n[5], false, str("the ", f, " wall has a whole-side label"), "face_taken", 0, 0]
+                isouter(i, j, f) && wb(f, pos([i, j, f])) ? [n[5], false, str("the ", f, " wall has a whole-side label"), "face_taken", 0, 0]
               : let(s = _lab_face(n, footprint, WP, [for (r = FP) if (r[1][2] != [i, j, f]) r], oppk(n), c0, dx, dy, nx, ny, wt, dt,
                                   cd, ct, lens, cul_lens, lip, div_top, tops2))
                 [n[5], s[0] == "", s[1], s[0], s[7][4], 0]]))
@@ -789,8 +821,10 @@ function sortimo_total_height(bin_height, custom_height, label, label_style, lab
     sortimo_bin_height(bin_height, custom_height, sortimo_min_total_height(label, label_style, label_height, card_depth,
                                                                            card_thickness, stacking_lip, lip_height, wall_thickness));
 // T246: the total height with a labels list (the whole-side entries' kinds; compartment labels never raise it)
+// zone_ratios ([x, y] specs): a whole side refused for an earlier compartment face on its wall does not count (T279)
 function sortimo_total_height_labels(bin_height, custom_height, labels, card_depth, card_thickness, stacking_lip, lip_height,
-                                     wall_thickness) =
+                                     wall_thickness, zone_ratios = undef) =
     sortimo_bin_height(bin_height, custom_height, _lab_min_total(_lab_parse(labels), card_depth, card_thickness, stacking_lip,
-                                                                 lip_height, wall_thickness));
+                                                                 lip_height, wall_thickness,
+                                                                 is_undef(zone_ratios) ? undef : [_lab_nz(zone_ratios[0]), _lab_nz(zone_ratios[1])]));
 function sortimo_scoops(front, back, left, right) = [for (e = [["front", front], ["back", back], ["left", left], ["right", right]]) if (e[1]) e[0]];
